@@ -1,11 +1,15 @@
 ## Interface: 16001
 ## Title: Forever Compass
-## Notes: Minimal exploration compass and PathLab navigation display.
+## Notes: Exploration compass for visible addon pins and optional navigation sources.
 ## Author: Syntax555
-## Version: 0.2.2-alpha
+## Version: 0.3.0-alpha
 ## OptionalDeps: Pathlab
 ## SavedVariables: ForeverCompassDB
 
 Core.lua
 Providers.lua
+MapSources.lua
+NavigationSources.lua
+Navigation.lua
 Display.lua
+Settings.lua

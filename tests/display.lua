@@ -4,9 +4,9 @@ local frames, textures, labels = {}, {}, {}
 local methods = {}
 local function noop() end
 for _, method in ipairs({
-    "SetSize", "SetFrameStrata", "SetColorTexture", "SetFont", "SetTextColor",
+    "SetFrameStrata", "SetFont", "SetTextColor",
     "SetMovable", "SetClampedToScreen", "RegisterForDrag", "SetScale", "RegisterEvent",
-    "SetTexCoord", "SetVertexColor", "SetAtlas",
+    "SetTexCoord", "SetVertexColor",
 }) do
     methods[method] = noop
 end
@@ -21,6 +21,14 @@ function methods:SetScript(event, listener)
 end
 function methods:SetTexture(file)
     self.file = file
+    self.atlas = nil
+end
+function methods:SetAtlas(atlas)
+    self.atlas = atlas
+    self.file = nil
+end
+function methods:SetSize(w,h)
+    self.width,self.height=w,h
 end
 function methods:SetRotation(angle)
     self.angle = angle
@@ -47,8 +55,9 @@ end
 local function region(parent)
     return setmetatable({ parent = parent }, { __index = methods })
 end
-function methods:CreateTexture()
+function methods:CreateTexture(_,layer)
     local texture = region(self)
+    texture.layer=layer
     textures[#textures + 1] = texture
     return texture
 end
@@ -67,8 +76,27 @@ function GetLocale()
 end
 UIParent, SlashCmdList = region(), {}
 
+local clock,ticker=0
+function GetTime() return clock end
+C_Timer={ NewTicker=function(_,fn)
+    ticker={fn=fn, Cancel=function(self) self.cancelled=true end}
+    return ticker
+end }
+local context = { x = 0, y = 0, map = 1, facing = 0 }
+local target, state
+ns.position = function() return context end
+ns.navigation = function()
+    if not target then return nil,state end
+    local snapshot={}
+    for k,v in pairs(target) do snapshot[k]=v end
+    return snapshot,state
+end
+local empty={}
+ns.collect = function() ns.markers=empty end
+
 ForeverCompassDB = nil
 assert(loadfile("ForeverCompass/Display.lua"))("ForeverCompass", ns)
+assert(loadfile("ForeverCompass/Settings.lua"))("ForeverCompass", ns)
 local driver
 for _, frame in ipairs(frames) do
     if frame.OnEvent then driver = frame end
@@ -78,15 +106,10 @@ driver:OnEvent("ADDON_LOADED", "ForeverCompass")
 assert(SlashCmdList.FOREVERCOMPASS)
 local arrowTexture, backdrop
 for _, texture in ipairs(textures) do
-    if type(texture.file) == "string" then
-        if texture.file:lower():find("arrow", 1, true) then
-            arrowTexture = texture
-        elseif texture.file:find("RibbonFade", 1, true) then
-            backdrop = texture
-        end
-    end
+    if texture.atlas=="Navigation-Tracked-Arrow" then arrowTexture=texture end
+    if texture.layer=="BACKGROUND" then backdrop=texture end
 end
-assert(arrowTexture, "missing original arrow texture")
+assert(arrowTexture, "must reuse the native arrow atlas")
 local arrow = arrowTexture.parent
 local ribbon = arrow.anchor[2]
 assert(ribbon and ribbon ~= UIParent, "default arrow follows the ribbon")
@@ -94,14 +117,10 @@ assert(not arrow.mouse and not ribbon.mouse, "locked frames should be click-thro
 assert(backdrop and backdrop.parent == ribbon, "background should be a separate ribbon texture")
 assert(backdrop.shown == false, "background must be transparent by default")
 
-local context = { x = 0, y = 0, map = 1, facing = 0 }
-local target, state
-ns.position = function() return context end
-ns.navigation = function() return target, state end
-ns.collect = function() ns.markers = {} end
-
 local function tick()
-    driver:OnUpdate(0.3)
+    clock=clock+.3
+    if driver.OnUpdate then driver:OnUpdate(.3)
+    elseif ticker and not ticker.cancelled then ticker.fn() end
 end
 
 tick()
@@ -150,7 +169,9 @@ ns.collect=function()
     ns.markers={
         {x=260,y=0,distance=260,alpha=1,texture="Outside"},
         {x=238,y=0,distance=238,alpha=1,texture="Overlapping"},
-        {x=234,y=43,distance=238,alpha=1,texture="Nearby"},
+        {x=234,y=43,distance=238,alpha=1,texture="Nearby",title="Defias Cutpurse",
+            precision="questie",mapX=.45234,mapY=.28532},
+        {x=150,y=-70,distance=165,alpha=1,title="No artwork"},
     }
 end
 local function drawn(file)
@@ -162,6 +183,14 @@ tick()
 assert(not drawn("Outside"), "markers beyond the range should be omitted")
 assert(not drawn("Overlapping"), "the active route should win an actual overlap")
 assert(drawn("Nearby") and drawn("Nearby").alpha>.3, "a nearby non-overlapping marker should stay readable")
+assert(ns.drawnMarkers==1, "markers with no source icon must not gain a placeholder")
+local foundExact=false
+for _, label in ipairs(labels) do
+    if label.parent==ribbon and label.shown and label.text=="Defias Cutpurse · 218 m · Questie point · 45.23, 28.53" then
+        foundExact=true
+    end
+end
+assert(foundExact, "the focused label must show the exact source name, declared coordinates and distance")
 local markerAlpha, arrowAlpha, ribbonAlpha = drawn("Nearby").alpha, arrowTexture.alpha, ribbon.alpha
 SlashCmdList.FOREVERCOMPASS("background 40")
 tick()
@@ -179,6 +208,16 @@ SlashCmdList.FOREVERCOMPASS("explore on")
 tick()
 assert(drawn("Nearby"), "turning exploration on restores eligible markers")
 
+target=nil
+local nearby=drawn("Nearby")
+local oldSize=nearby.width
+context.x,context.y=117,21.5
+tick()
+assert(drawn("Nearby") and drawn("Nearby").width>oldSize, "approaching a point enlarges its original icon")
+for _=1,3 do tick() end
+assert(not driver.OnUpdate, "stationary UI sleeps and uses the bounded source checks")
+
 SlashCmdList.FOREVERCOMPASS("off")
-assert(not ribbon.shown and not arrow.shown and not driver.OnUpdate, "disable should detach updates")
+assert(not ribbon.shown and not arrow.shown and not driver.OnUpdate and ticker.cancelled,
+    "disable should detach visual and source updates")
 print("Forever Compass ribbon and arrow tests passed")

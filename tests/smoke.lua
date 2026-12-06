@@ -2,6 +2,8 @@
 local ns={}
 assert(loadfile("ForeverCompass/Core.lua"))("ForeverCompass",ns)
 assert(loadfile("ForeverCompass/Providers.lua"))("ForeverCompass",ns)
+assert(loadfile("ForeverCompass/NavigationSources.lua"))("ForeverCompass",ns)
+assert(loadfile("ForeverCompass/Navigation.lua"))("ForeverCompass",ns)
 ns.loadDB()
 assert(math.abs(ns.delta(2*math.pi-.1,.1)+.2)<1e-8)
 assert(ns.offset(math.pi/4,0,360)<0)
@@ -85,7 +87,7 @@ assert(ns.db.arrowDetached, "keep a saved non-default arrow position detached")
 ForeverCompassDB = {}
 ns.loadDB()
 assert(not ns.db.arrowDetached, "new and default positions should follow the ribbon")
-local p={id="a",x=20,y=0,map=1,alpha=.5}
+local p={id="a",x=20,y=0,map=1,alpha=.5,texture="fixture-art"}
 ns.register("Test",function(_,emit)
     emit(p);emit(p)
     emit({x=50,y=0,map=2})
@@ -101,5 +103,8 @@ ns.db.sources.Test=false
 ns.collect(ctx)
 assert(#ns.markers==0)
 assert(loadfile("tests/markers.lua"))()
+assert(loadfile("tests/core.lua"))()
+assert(loadfile("tests/map_sources.lua"))()
+assert(loadfile("tests/navigation_sources.lua"))()
 assert(loadfile("tests/display.lua"))(ns)
 print("Forever Compass smoke tests passed")

@@ -59,6 +59,8 @@ end
 local main, glow, overlay = region("quest-main", .5), region("quest-glow"), region("quest-overlay")
 local questPin = pin(glow, main, overlay)
 questPin.texture = main
+questPin.UiMapID,questPin.x,questPin.y=42,45.234,28.532
+questPin.data={Name="Defias Cutpurse",Type="monster",Id=18,ObjectiveIndex=1,ObjectiveTargetId=94}
 quest.activeMinimapPins[questPin] = { instanceID = questMap, x = questX + 16, y = questY + 40 }
 
 local note = region("handynotes")
@@ -105,6 +107,10 @@ end
 local marks = collect()
 assert(marks["quest-main"] and marks["quest-main"].x == 1060 and marks["quest-main"].y == 256,
     "Questie main art must survive glow/overlay and its point must use UnitPosition axes")
+local questMarker=marks["quest-main"]
+assert(questMarker.title=="Defias Cutpurse" and questMarker.precision=="questie" and questMarker.kind=="monster"
+    and questMarker.uiMapID==42 and math.abs(questMarker.mapX-.45234)<1e-8 and math.abs(questMarker.mapY-.28532)<1e-8,
+    "Questie NPC name, type and individual authored map coordinates must be preserved")
 assert(math.abs(marks["quest-main"].alpha - .2) < 1e-8, "preserve Questie's faded vertex alpha")
 local noteMarker = assert(marks.handynotes, "shared HBD positions must keep relative offsets despite a distinct instance and origin")
 assert(noteMarker.map == 1 and noteMarker.x == 1050 and noteMarker.y == 215)
@@ -127,6 +133,14 @@ main.vertexAlpha = 1
 questPin.visible = false
 assert(not collect()["quest-main"], "registered but hidden Questie pins must stay hidden")
 questPin.visible = true
+env.C_Map={
+    GetBestMapForUnit=function() return 41 end,
+    GetMapGroupID=function(map) return map==41 and 3 or nil end,
+}
+assert(next(collect())==nil, "markers on unconfirmed or other floors must not be shown")
+env.C_Map.GetBestMapForUnit=function() return 42 end
+assert(collect()["quest-main"], "the same exact point should show on the player's floor")
+env.C_Map=nil
 ns.db.sources.Questie, ns.db.sources.HandyNotes, ns.db.sources.RareScanner, ns.db.sources.TomTom = false, false, false, false
 marks = collect()
 assert(marks["gatherlite-ring"] and #ns.markers == 1, "per-addon switches work for private and shared registries")
