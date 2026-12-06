@@ -69,6 +69,8 @@ function ns.layout()
     local d=ns.db
     ribbon:SetScale(d.scale);arrow:SetScale(d.scale)
     ribbon:SetSize(d.width,65)
+    backdrop:SetAlpha(d.background/100)
+    backdrop:SetShown(d.background>0)
     ribbon:ClearAllPoints();ribbon:SetPoint("CENTER",UIParent,"TOP",d.x/d.scale,d.y/d.scale)
     arrow:ClearAllPoints()
     if d.arrowDetached then
@@ -244,6 +246,7 @@ local function slash(msg)
         else ns.db.exploration=not ns.db.exploration end
     elseif cmd=="radius" and tonumber(arg) then ns.db.radius=ns.clamp(tonumber(arg),25,1000)
     elseif cmd=="scale" and tonumber(arg) then ns.db.scale=ns.clamp(tonumber(arg),.6,1.8)
+    elseif cmd=="background" and ns.number(tonumber(arg)) then ns.db.background=ns.clamp(tonumber(arg),0,100)
     elseif cmd=="width" and tonumber(arg) then ns.db.width=ns.clamp(tonumber(arg),240,600)
     elseif cmd=="demo" then demo=not demo;target=nil;state=nil
     elseif cmd=="source" and arg~="" and (rest=="on" or rest=="off") then
@@ -253,7 +256,7 @@ local function slash(msg)
     elseif cmd=="status" then status();return
     elseif cmd=="reset" then ForeverCompassDB=nil;ns.loadDB()
     else
-        ns.print("/fc on|off, unlock|lock, arrow, arrowattach, explore, radius 250, width 360, scale 1")
+        ns.print("/fc on|off, unlock|lock, arrow, arrowattach, explore, radius 250, width 360, scale 1, background 0")
         ns.print("/fc demo, status, reset, units yd|m, source Questie off|on");return
     end
     apply()

@@ -76,11 +76,14 @@ end
 assert(driver, "missing event driver")
 driver:OnEvent("ADDON_LOADED", "ForeverCompass")
 assert(SlashCmdList.FOREVERCOMPASS)
-local arrowTexture
+local arrowTexture, backdrop
 for _, texture in ipairs(textures) do
-    if type(texture.file) == "string" and texture.file:lower():find("arrow", 1, true) then
-        arrowTexture = texture
-        break
+    if type(texture.file) == "string" then
+        if texture.file:lower():find("arrow", 1, true) then
+            arrowTexture = texture
+        elseif texture.file:find("RibbonFade", 1, true) then
+            backdrop = texture
+        end
     end
 end
 assert(arrowTexture, "missing original arrow texture")
@@ -88,6 +91,8 @@ local arrow = arrowTexture.parent
 local ribbon = arrow.anchor[2]
 assert(ribbon and ribbon ~= UIParent, "default arrow follows the ribbon")
 assert(not arrow.mouse and not ribbon.mouse, "locked frames should be click-through")
+assert(backdrop and backdrop.parent == ribbon, "background should be a separate ribbon texture")
+assert(backdrop.shown == false, "background must be transparent by default")
 
 local context = { x = 0, y = 0, map = 1, facing = 0 }
 local target, state
@@ -157,6 +162,16 @@ tick()
 assert(not drawn("Outside"), "markers beyond the range should be omitted")
 assert(not drawn("Overlapping"), "the active route should win an actual overlap")
 assert(drawn("Nearby") and drawn("Nearby").alpha>.3, "a nearby non-overlapping marker should stay readable")
+local markerAlpha, arrowAlpha, ribbonAlpha = drawn("Nearby").alpha, arrowTexture.alpha, ribbon.alpha
+SlashCmdList.FOREVERCOMPASS("background 40")
+tick()
+assert(backdrop.shown and math.abs(backdrop.alpha - .4) < 1e-8, "background accepts a percentage")
+assert(ForeverCompassDB.background == 40, "background percentage should persist in the existing settings")
+assert(arrow.shown and arrowTexture.alpha == arrowAlpha and ribbon.alpha == ribbonAlpha
+    and drawn("Nearby").alpha == markerAlpha, "background opacity must not dim the ribbon, arrow or markers")
+SlashCmdList.FOREVERCOMPASS("background 0")
+tick()
+assert(backdrop.shown == false and arrow.shown and drawn("Nearby"), "zero hides only the background")
 SlashCmdList.FOREVERCOMPASS("explore off")
 tick()
 assert(not drawn("Nearby"), "turning exploration off removes its markers")

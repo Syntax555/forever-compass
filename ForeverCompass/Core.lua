@@ -1,7 +1,7 @@
 local _, ns = ...
 local pi = math.pi
 ns.defaults = { enabled=true, exploration=true, arrow=true, locked=true, radius=250,
-    width=360, scale=1, x=0, y=-95, ax=0, ay=175, arrowDetached=false, units="yd", sources={} }
+    width=360, scale=1, background=0, x=0, y=-95, ax=0, ay=175, arrowDetached=false, units="yd", sources={} }
 ns.providers, ns.status, ns.markers = {}, {}, {}
 function ns.safe(v)
     if canaccessvalue then return canaccessvalue(v) end
@@ -110,6 +110,7 @@ function ns.loadDB()
     db.radius=ns.clamp(db.radius,25,1000)
     db.width=ns.clamp(db.width,240,600)
     db.scale=ns.clamp(db.scale,0.6,1.8)
+    db.background=ns.number(db.background) and ns.clamp(db.background,0,100) or ns.defaults.background
     ForeverCompassDB=db
     ns.db=db
 end

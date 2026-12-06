@@ -1,6 +1,6 @@
 # Forever Compass
 
-A minimal exploration ribbon and a gold, independently movable navigation arrow for World of Warcraft: Forever (interface 16001). **0.2.1-alpha.** The Lua tests run outside the game.
+A minimal exploration ribbon and a gold, independently movable navigation arrow for World of Warcraft: Forever (interface 16001). **0.2.2-alpha.** The Lua tests run outside the game.
 
 ## Installation
 
@@ -25,6 +25,7 @@ The TOC file must be directly inside that folder. Restart WoW or reload the UI i
 - /fc radius 250 — exploration range in yards (25–1000).
 - /fc width 360 — ribbon width (240–600).
 - /fc scale 1 — UI scale (0.6–1.8).
+- /fc background 0 — transparent ribbon, the default. Choose a value from 1 to 100 for the optional fading backdrop.
 - /fc off / /fc on — disable/enable the display; /fc reset — reset settings.
 
 ## Current implementation
