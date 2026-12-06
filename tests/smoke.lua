@@ -100,5 +100,6 @@ assert(ns.status.Broken=="error (provider skipped)")
 ns.db.sources.Test=false
 ns.collect(ctx)
 assert(#ns.markers==0)
+assert(loadfile("tests/markers.lua"))()
 assert(loadfile("tests/display.lua"))(ns)
 print("Forever Compass smoke tests passed")

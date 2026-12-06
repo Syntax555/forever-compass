@@ -2,7 +2,7 @@
 ## Title: Forever Compass
 ## Notes: Minimal exploration compass and PathLab navigation display.
 ## Author: Syntax555
-## Version: 0.2.0-alpha
+## Version: 0.2.1-alpha
 ## OptionalDeps: Pathlab
 ## SavedVariables: ForeverCompassDB
 

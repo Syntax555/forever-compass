@@ -6,7 +6,7 @@ local function noop() end
 for _, method in ipairs({
     "SetSize", "SetFrameStrata", "SetColorTexture", "SetFont", "SetTextColor",
     "SetMovable", "SetClampedToScreen", "RegisterForDrag", "SetScale", "RegisterEvent",
-    "SetTexCoord", "SetVertexColor", "SetAtlas", "SetAlpha",
+    "SetTexCoord", "SetVertexColor", "SetAtlas",
 }) do
     methods[method] = noop
 end
@@ -24,6 +24,9 @@ function methods:SetTexture(file)
 end
 function methods:SetRotation(angle)
     self.angle = angle
+end
+function methods:SetAlpha(alpha)
+    self.alpha = alpha
 end
 function methods:SetText(text)
     self.text = text
@@ -135,6 +138,32 @@ assert(ribbon.shown and not arrow.shown, "arrow toggle should keep the ribbon")
 SlashCmdList.FOREVERCOMPASS("arrow")
 tick()
 assert(arrow.shown)
+
+context.facing=0
+target={x=100,y=0,map=1,kind="walk"}
+ns.collect=function()
+    ns.markers={
+        {x=260,y=0,distance=260,alpha=1,texture="Outside"},
+        {x=238,y=0,distance=238,alpha=1,texture="Overlapping"},
+        {x=234,y=43,distance=238,alpha=1,texture="Nearby"},
+    }
+end
+local function drawn(file)
+    for _, texture in ipairs(textures) do
+        if texture.parent==ribbon and texture.file==file and texture.shown then return texture end
+    end
+end
+tick()
+assert(not drawn("Outside"), "markers beyond the range should be omitted")
+assert(not drawn("Overlapping"), "the active route should win an actual overlap")
+assert(drawn("Nearby") and drawn("Nearby").alpha>.3, "a nearby non-overlapping marker should stay readable")
+SlashCmdList.FOREVERCOMPASS("explore off")
+tick()
+assert(not drawn("Nearby"), "turning exploration off removes its markers")
+SlashCmdList.FOREVERCOMPASS("explore on")
+tick()
+assert(drawn("Nearby"), "turning exploration on restores eligible markers")
+
 SlashCmdList.FOREVERCOMPASS("off")
 assert(not ribbon.shown and not arrow.shown and not driver.OnUpdate, "disable should detach updates")
 print("Forever Compass ribbon and arrow tests passed")

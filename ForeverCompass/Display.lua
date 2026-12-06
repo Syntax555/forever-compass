@@ -80,6 +80,8 @@ function ns.layout()
     arrow:EnableMouse(not d.locked)
 end
 local dirs={"N","NW","W","SW","S","SE","E","NE"}
+local occupiedX,occupiedWidth={},{}
+local drawnMarkers=0
 local function place(t,offset,y)
     t:ClearAllPoints();t:SetPoint("CENTER",ribbon,"CENTER",offset,y)
 end
@@ -102,19 +104,28 @@ local function drawRibbon(ctx,target)
         l:SetText(dirs[i]);l:SetAlpha(ns.clamp((1-math.abs(x)/(w/2))*3,0,1))
         place(l,x,15);l:SetShown(math.abs(x)<w/2)
     end
-    local used={}
+    local occupied=0
     if target then
         local x=ns.clamp(ns.offset(ns.bearing(ctx.x,ctx.y,target.x,target.y),ctx.facing,projection),-w/2+8,w/2-8)
-        place(routeMark,x,-18);routeMark:Show();used[1]=x
+        place(routeMark,x,-18);routeMark:Show()
+        occupied=1
+        occupiedX[1],occupiedWidth[1]=x,7
     else routeMark:Hide() end
     local n=0
     for _,m in ipairs(ns.markers) do
+        if n==#icons then break end
         local x=ns.offset(ns.bearing(ctx.x,ctx.y,m.x,m.y),ctx.facing,projection)
-        if math.abs(x)<w/2-10 and n<#icons then
+        local near=1-ns.clamp(m.distance/ns.db.radius,0,1)
+        local size=11+10*near
+        if near>0 and math.abs(x)+size/2<w/2 then
             local free=true
-            for _,u in ipairs(used) do if math.abs(x-u)<24 then free=false;break end end
+            for i=1,occupied do
+                if math.abs(x-occupiedX[i])<(size+occupiedWidth[i])/2+3 then free=false;break end
+            end
             if free then
-                n=n+1;used[#used+1]=x
+                n=n+1
+                occupied=occupied+1
+                occupiedX[occupied],occupiedWidth[occupied]=x,size
                 local t=icons[n]
                 t:SetTexture(nil);t:SetTexCoord(0,1,0,1);t:SetVertexColor(1,1,1,1)
                 local ok=false
@@ -126,15 +137,15 @@ local function drawRibbon(ctx,target)
                 if type(m.coords)=="table" and (#m.coords==4 or #m.coords==8) then
                     pcall(t.SetTexCoord,t,unpack(m.coords))
                 end
-                t:SetVertexColor(ns.number(m.r) and m.r or 1,ns.number(m.g) and m.g or 1,ns.number(m.b) and m.b or 1)
-                local near=1-ns.clamp(m.distance/ns.db.radius,0,1)
-                local size=11+10*near
-                t:SetSize(size,size);t:SetAlpha(m.alpha*math.sqrt(near)*ns.clamp((w/2-math.abs(x))/25,0,1))
+                t:SetVertexColor(ns.number(m.r) and m.r or 1,ns.number(m.g) and m.g or 1,ns.number(m.b) and m.b or 1,1)
+                local fade=(.35+.65*near)*ns.clamp(near*20,0,1)
+                t:SetSize(size,size);t:SetAlpha(m.alpha*fade*ns.clamp((w/2-math.abs(x))/25,0,1))
                 place(t,x,-18);t:Show()
             end
         end
     end
     for i=n+1,#icons do icons[i]:Hide() end
+    drawnMarkers=n
 end
 local de=GetLocale()=="deDE"
 local function text(en,ger) return de and ger or en end
@@ -186,7 +197,7 @@ local function update(_,elapsed)
         target={map=0,x=84,y=-68,distance=108,total=480,kind="walk"}
         ns.markers={{x=110,y=110,distance=155,alpha=1,atlas="QuestNormal"},{x=150,y=-150,distance=212,alpha=1,atlas="TaxiNode_Neutral"}}
     elseif not ctx then
-        ribbon:Hide();arrow:Hide();ns.markers={};target=nil;lastMap=nil;refresh=1;return
+        ribbon:Hide();arrow:Hide();ns.markers={};drawnMarkers=0;target=nil;lastMap=nil;refresh=1;return
     elseif refresh>=.25 or ctx.map~=lastMap then
         refresh=0;lastMap=ctx.map
         target,state=ns.navigation(ctx)
@@ -198,7 +209,7 @@ local function update(_,elapsed)
     ribbon:Show();drawRibbon(ctx,target);drawArrow(ctx,target,state)
 end
 local function apply()
-    ns.layout();refresh=1;render=1;ns.markers={}
+    ns.layout();refresh=1;render=1;ns.markers={};drawnMarkers=0
     driver:SetScript("OnUpdate",ns.db.enabled and update or nil)
     if not ns.db.enabled then ribbon:Hide();arrow:Hide() end
 end
@@ -208,6 +219,12 @@ local function sourceIDs()
     return ids
 end
 local function status()
+    if demo then
+        ns.print("Demo mode. Use /fc demo to return to live markers.")
+        return
+    end
+    ns.print(("Exploration %s. Radius %d yd. Found %d in range, drawing %d on the ribbon.")
+        :format(ns.db.exploration and ns.db.enabled and "on" or "off",ns.db.radius,#ns.markers,drawnMarkers))
     for id in pairs(sourceIDs()) do
         ns.print(id..": "..(ns.sourceOn(id) and (ns.status[id] or "enabled") or "off"))
     end
@@ -222,7 +239,9 @@ local function slash(msg)
     elseif cmd=="arrow" then ns.db.arrow=not ns.db.arrow
     elseif cmd=="arrowattach" then ns.db.arrowDetached=false
     elseif cmd=="units" and (arg=="yd" or arg=="m") then ns.db.units=arg
-    elseif cmd=="explore" then ns.db.exploration=not ns.db.exploration
+    elseif cmd=="explore" then
+        if arg=="on" or arg=="off" then ns.db.exploration=arg=="on"
+        else ns.db.exploration=not ns.db.exploration end
     elseif cmd=="radius" and tonumber(arg) then ns.db.radius=ns.clamp(tonumber(arg),25,1000)
     elseif cmd=="scale" and tonumber(arg) then ns.db.scale=ns.clamp(tonumber(arg),.6,1.8)
     elseif cmd=="width" and tonumber(arg) then ns.db.width=ns.clamp(tonumber(arg),240,600)
