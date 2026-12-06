@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Forever Compass
+## Notes: Minimal exploration compass and PathLab navigation display.
+## Author: Syntax555
+## Version: 0.1.0-alpha
+## SavedVariables: ForeverCompassDB
+
+Core.lua
+Providers.lua
+Display.lua
