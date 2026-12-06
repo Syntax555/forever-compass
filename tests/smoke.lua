@@ -1,6 +1,8 @@
 -- Run from repository root with Lua 5.1: lua5.1 tests/smoke.lua
 local ns={}
 assert(loadfile("ForeverCompass/Core.lua"))("ForeverCompass",ns)
+assert(loadfile("ForeverCompass/Markers.lua"))("ForeverCompass",ns)
+assert(loadfile("ForeverCompass/OpenMapMinimap.lua"))("ForeverCompass",ns)
 assert(loadfile("ForeverCompass/Providers.lua"))("ForeverCompass",ns)
 assert(loadfile("ForeverCompass/NavigationSources.lua"))("ForeverCompass",ns)
 assert(loadfile("ForeverCompass/Navigation.lua"))("ForeverCompass",ns)

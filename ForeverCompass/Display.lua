@@ -1,4 +1,4 @@
-local addon,ns=...
+local _,ns=...
 local pi=math.pi
 local gold={.90,.75,.47}
 local pale={.85,.83,.76}
@@ -46,6 +46,7 @@ local lastAngle,lastArrowArt= nil,ARROW
 local function aim(angle,target)
     local art=target and (target.arrowTexture or target.arrowAtlas) or ARROW
     if art~=lastArrowArt then
+        arrowIcon:SetTexCoord(0,1,0,1)
         if target and target.arrowTexture then arrowIcon:SetTexture(art)
         else arrowIcon:SetAtlas(art) end
         arrowIcon:SetRotation(angle)
@@ -100,8 +101,12 @@ local function distanceValue(distance)
     local units=ns.db.units
     return ("%d %s"):format(math.floor(distance*(units=="m" and .9144 or 1)+.5),units)
 end
+local placedX,placedY={},{}
 local function place(t,offset,y)
-    t:ClearAllPoints();t:SetPoint("CENTER",ribbon,"CENTER",offset,y)
+    if placedX[t]~=offset or placedY[t]~=y then
+        placedX[t],placedY[t]=offset,y
+        t:SetPoint("CENTER",ribbon,"CENTER",offset,y)
+    end
 end
 local atlases={}
 local function applyArt(texture,source)
@@ -127,14 +132,15 @@ local function applyArt(texture,source)
     return false
 end
 
-local function drawRibbon(ctx,target)
-    local w=ns.db.width
-    local projection=w*.9
+local heading,width
+local function drawHeading(facing,w,projection)
+    if heading==facing and width==w then return end
+    heading,width=facing,w
     local step=pi/24
-    local index=math.floor(ctx.facing/step)
+    local index=math.floor(facing/step)
     for i,t in ipairs(ticks) do
         local n=index+i-14
-        local x=ns.offset(n*step,ctx.facing,projection)
+        local x=ns.offset(n*step,facing,projection)
         local a=ns.clamp((1-math.abs(x)/(w/2))*3,0,1)
         local major=n%6==0
         t:SetSize(major and 1.5 or 1,major and 10 or 5)
@@ -142,23 +148,55 @@ local function drawRibbon(ctx,target)
         t:SetShown(math.abs(x)<=w/2)
     end
     for i,l in ipairs(letters) do
-        local x=ns.offset((i-1)*pi/4,ctx.facing,projection)
+        local x=ns.offset((i-1)*pi/4,facing,projection)
         l:SetAlpha(ns.clamp((1-math.abs(x)/(w/2))*3,0,1))
         place(l,x,15);l:SetShown(math.abs(x)<w/2)
     end
-    local occupied=0
-    routeMark:Hide()
-    if target then
-        local angle=ns.delta(ns.bearing(ctx.x,ctx.y,target.x,target.y),ctx.facing)
-        local x=ns.clamp(-angle*projection/pi,-w/2+10,w/2-10)
+end
+
+local slotArt={}
+local function paintMarkerArt(slot,m)
+    local art=m.artKey or m
+    if slotArt[slot]==art then return true end
+    local texture=icons[slot]
+    texture:SetTexCoord(0,1,0,1)
+    if not applyArt(texture,m) then
+        slotArt[slot]=nil
+        return false
+    end
+    if m.coords then texture:SetTexCoord(unpack(m.coords)) end
+    texture:SetVertexColor(m.r or 1,m.g or 1,m.b or 1,1)
+    slotArt[slot]=art
+    return true
+end
+
+routeMark:SetSize(18,18)
+local routeAtlas,routeFile,routeRotation,routeArtReady,routeIsArrow
+local function placeRoute(ctx,target,w,projection)
+    local angle=ns.delta(ns.bearing(ctx.x,ctx.y,target.x,target.y),ctx.facing)
+    local x=ns.clamp(-angle*projection/pi,-w/2+10,w/2-10)
+    if not routeArtReady or routeAtlas~=target.atlas or routeFile~=target.texture then
         routeMark:SetTexCoord(0,1,0,1)
-        if not applyArt(routeMark,target) then routeMark:SetAtlas(ARROW) end
-        routeMark:SetRotation(target.atlas and 0 or angle)
-        routeMark:SetSize(18,18)
-        place(routeMark,x,-18)
-        routeMark:Show()
+        routeIsArrow=not applyArt(routeMark,target)
+        if routeIsArrow then routeMark:SetAtlas(ARROW) end
+        routeAtlas,routeFile,routeRotation,routeArtReady=target.atlas,target.texture,nil,true
+    end
+    if routeIsArrow and routeRotation~=angle then
+        routeMark:SetRotation(angle)
+        routeRotation=angle
+    end
+    place(routeMark,x,-18)
+    return x
+end
+
+local function drawRibbon(ctx,target)
+    local w=ns.db.width
+    local projection=w*.9
+    drawHeading(ctx.facing,w,projection)
+    local occupied,showRoute=0,target~=nil
+    if target then
         occupied=1
-        occupiedX[1],occupiedWidth[1]=x,18
+        occupiedX[1],occupiedWidth[1]=placeRoute(ctx,target,w,projection),18
     end
 
     local n,best,bestAngle,bestDistance=0,nil,14*pi/180,nil
@@ -182,28 +220,24 @@ local function drawRibbon(ctx,target)
                     end
                 end
             end
-            if free then
+            if free and paintMarkerArt(n+1,m) then
                 local t=icons[n+1]
-                t:SetTexCoord(0,1,0,1)
-                if applyArt(t,m) then
-                    if hideRouteMark then routeMark:Hide() end
-                    n=n+1
-                    occupied=occupied+1
-                    occupiedX[occupied],occupiedWidth[occupied]=x,size
-                    if m.coords then t:SetTexCoord(unpack(m.coords)) end
-                    t:SetVertexColor(m.r or 1,m.g or 1,m.b or 1,1)
-                    local fade=(.35+.65*near)*ns.clamp(near*20,0,1)
-                    t:SetSize(size,size)
-                    t:SetAlpha(m.alpha*fade*ns.clamp((w/2-math.abs(x))/25,0,1))
-                    place(t,x,-18)
-                    t:Show()
-                    if m.title and math.abs(angle)<bestAngle then
-                        best,bestAngle,bestDistance=m,math.abs(angle),distance
-                    end
+                if hideRouteMark then showRoute=false end
+                n=n+1
+                occupied=occupied+1
+                occupiedX[occupied],occupiedWidth[occupied]=x,size
+                local fade=(.35+.65*near)*ns.clamp(near*20,0,1)
+                t:SetSize(size,size)
+                t:SetAlpha(m.alpha*fade*ns.clamp((w/2-math.abs(x))/25,0,1))
+                place(t,x,-18)
+                t:Show()
+                if m.title and math.abs(angle)<bestAngle then
+                    best,bestAngle,bestDistance=m,math.abs(angle),distance
                 end
             end
         end
     end
+    routeMark:SetShown(showRoute)
     for i=n+1,#icons do icons[i]:Hide() end
     ns.drawnMarkers=n
     focused:SetShown(best~=nil)
@@ -241,118 +275,14 @@ local function drawArrow(ctx,t,state,source)
         aim(0);detail:SetText(ns.demo and text("Preview","Vorschau") or text("Drag to move","Zum Verschieben ziehen"));arrowLabel:SetText("");arrow:Show()
     else arrow:Hide() end
 end
-local READ_EVERY,IDLE_POLL=.25,.10
-local driver=CreateFrame("Frame")
-local ticker,updating
-local elapsedSincePaint,still=0,0
-local nextRead,changed=0,true
-local target,state,routeSource,lastRevision
-local px,py,pmap,facing,lastMarkers
-local empty={}
-local preview={x=0,y=0,map=0,facing=0}
-
-local function sameTarget(a,b)
-    if a==b then return true end
-    if not a or not b then return false end
-    return a.x==b.x and a.y==b.y and a.map==b.map and a.kind==b.kind and a.cue==b.cue
-        and a.title==b.title and a.total==b.total and a.atlas==b.atlas and a.texture==b.texture
-        and a.arrowAtlas==b.arrowAtlas and a.arrowTexture==b.arrowTexture
+function ns.paint(ctx,target,state,source)
+    ribbon:Show()
+    drawRibbon(ctx,target)
+    drawArrow(ctx,target,state,source)
 end
 
-local function sample()
-    local ctx=ns.demo and preview or ns.position()
-    if not ctx then
-        if pmap~=nil or changed then
-            ribbon:Hide()
-            arrow:Hide()
-            ns.drawnMarkers=0
-            ns.markers=empty
-            changed=false
-        end
-        pmap,target,state,routeSource=nil,nil,nil,nil
-        nextRead=0
-        return false
-    end
-    local now=GetTime()
-    local moved=ctx.x~=px or ctx.y~=py or ctx.map~=pmap or ctx.facing~=facing
-    if ns.demo then
-        target,state,routeSource,ns.markers=nil,nil,nil,empty
-    elseif now>=nextRead or pmap~=ctx.map or lastRevision~=ns.markerRevision then
-        nextRead,lastRevision=now+READ_EVERY,ns.markerRevision
-        local nextTarget,nextState,nextSource=ns.navigation(ctx)
-        changed=changed or not sameTarget(target,nextTarget) or state~=nextState or routeSource~=nextSource
-        target,state,routeSource=nextTarget,nextState,nextSource
-        if ns.db.exploration then ns.collect(ctx) else ns.markers=empty end
-    end
-    if moved or changed or lastMarkers~=ns.markers then
-        px,py,pmap,facing=ctx.x,ctx.y,ctx.map,ctx.facing
-        lastMarkers,changed=ns.markers,false
-        if target then target.distance=ns.distance(ctx.x,ctx.y,target.x,target.y) end
-        ribbon:Show()
-        drawRibbon(ctx,target)
-        drawArrow(ctx,target,state,routeSource)
-    end
-    return moved
+function ns.hideDisplay()
+    ribbon:Hide()
+    arrow:Hide()
+    ns.drawnMarkers=0
 end
-
-local function sleep()
-    updating=false
-    driver:SetScript("OnUpdate",nil)
-end
-
-local function update(_,elapsed)
-    elapsedSincePaint=elapsedSincePaint+elapsed
-    if elapsedSincePaint<.05 then return end
-    still=sample() and 0 or still+elapsedSincePaint
-    elapsedSincePaint=0
-    if still>=.15 then sleep() end
-end
-
-local function wake()
-    if not ns.db or not ns.db.enabled or ns.demo then return end
-    still=0
-    if not updating then
-        updating=true
-        elapsedSincePaint=0
-        driver:SetScript("OnUpdate",update)
-    end
-end
-
-local function poll()
-    if not updating and sample() then wake() end
-end
-
-function ns.applyDisplay()
-    ns.layout()
-    changed,nextRead=true,0
-    if ticker then ticker:Cancel();ticker=nil end
-    sleep()
-    if ns.demo or not ns.db.enabled then ns.releaseSPF() end
-    if ns.db.enabled then
-        sample()
-        if not ns.demo then ticker=C_Timer.NewTicker(IDLE_POLL,poll) end
-    else
-        ribbon:Hide()
-        arrow:Hide()
-        ns.markers=empty
-        ns.drawnMarkers=0
-    end
-end
-
-driver:RegisterEvent("ADDON_LOADED")
-driver:RegisterEvent("PLAYER_ENTERING_WORLD")
-driver:RegisterEvent("ZONE_CHANGED_NEW_AREA")
-driver:RegisterEvent("ZONE_CHANGED_INDOORS")
-driver:RegisterEvent("PLAYER_STARTED_MOVING")
-driver:RegisterEvent("PLAYER_STARTED_TURNING")
-driver:RegisterEvent("USER_WAYPOINT_UPDATED")
-driver:SetScript("OnEvent",function(_,event,name)
-    if event=="ADDON_LOADED" and name==addon then
-        ns.loadDB()
-        ns.installCommands()
-        ns.applyDisplay()
-    elseif ns.db then
-        if event~="PLAYER_STARTED_MOVING" and event~="PLAYER_STARTED_TURNING" then nextRead=0 end
-        wake()
-    end
-end)

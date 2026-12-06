@@ -2,6 +2,7 @@ local ns = {}
 local env = setmetatable({}, { __index = _G })
 env._G = env
 setfenv(assert(loadfile("ForeverCompass/Core.lua")), env)("ForeverCompass", ns)
+setfenv(assert(loadfile("ForeverCompass/Markers.lua")), env)("ForeverCompass", ns)
 env.ForeverCompassDB = {}
 ns.loadDB()
 

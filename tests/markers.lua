@@ -22,7 +22,10 @@ local env = setmetatable({
     TomTom = tomtom,
 }, { __index = _G })
 env._G = env
-for _, path in ipairs({ "ForeverCompass/Core.lua", "ForeverCompass/Providers.lua" }) do
+for _, path in ipairs({
+    "ForeverCompass/Core.lua", "ForeverCompass/Markers.lua",
+    "ForeverCompass/OpenMapMinimap.lua", "ForeverCompass/Providers.lua",
+}) do
     setfenv(assert(loadfile(path)), env)("ForeverCompass", ns)
 end
 ns.loadDB()
@@ -151,7 +154,10 @@ local function tree(level,...)
     local children={...}
     return {
         GetFrameLevel=function() return level end,
-        GetChildren=function() return unpack(children) end,
+        GetChildren=function(self)
+            self.scans=(self.scans or 0)+1
+            return unpack(children)
+        end,
         IsVisible=function() return true end,
     }
 end
@@ -168,6 +174,7 @@ assert(marks["projected-main"].x==1060 and marks["projected-main"].y==256 and ma
 assert(ns.status.Questie=="OpenMap MiniMap: 1 visible pins")
 local projectedOnce=projections
 assert(collect()["projected-main"] and projections==projectedOnce, "unchanged projected coordinates should reuse the result")
+assert(env.OpenMapMinimapFrame.scans==1, "the scoped projected layer is reused between readings")
 copy.visible=false
 assert(not collect()["projected-main"], "a copy hidden by OpenMap must disappear")
 copy.visible=true

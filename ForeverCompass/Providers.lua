@@ -48,6 +48,15 @@ local function questieTexture(pin)
     if data.StarterType==nil and active and ns.number(data.Icon) then return textureRef(active[data.Icon]) end
 end
 
+local function texCoords(region)
+    local ok,a,b,c,d,e,f,g,h=pcall(region.GetTexCoord,region)
+    if not (ok and ns.number(a) and ns.number(b) and ns.number(c) and ns.number(d)) then return end
+    if ns.number(e) and ns.number(f) and ns.number(g) and ns.number(h) then return {a,b,c,d,e,f,g,h} end
+    if ns.safe(e) and ns.safe(f) and ns.safe(g) and ns.safe(h) and e==nil and f==nil and g==nil and h==nil then
+        return {a,b,c,d}
+    end
+end
+
 -- Read the actual source texture or Questie's exact primary file when the client cannot expose it.
 local function readTexture(region,fade,questiePin)
     if not ns.safe(region) or not region or tryMethod(region,"IsVisible")~=true then return end
@@ -67,25 +76,18 @@ local function readTexture(region,fade,questiePin)
     end
     local atlas=safeText(tryMethod(region,"GetAtlas"))
     local texture=not atlas and fileReference(region) or nil
-    local coords={pcall(region.GetTexCoord,region)}
-    local valid=coords[1] and (#coords==5 or #coords==9)
-    if valid then
-        for i=2,#coords do if not ns.number(coords[i]) then valid=false;break end end
-    end
-    local questieFile=questiePin and not atlas and (not texture or not valid) and questieTexture(questiePin)
-    if not (atlas or texture or questieFile) then return end
-    if valid then
-        table.remove(coords,1)
-        texture=texture or questieFile
-    elseif questieFile then
-        -- Questie crops the separate badge, not the primary file set in QuestieFrame.UpdateTexture.
-        texture,coords=questieFile,nil
-    else
-        return
-    end
+    local coords=texCoords(region)
+    -- Questie crops the separate badge, not the primary file set in QuestieFrame.UpdateTexture.
+    if questiePin and not atlas and (not texture or not coords) then
+        local fallback=questieTexture(questiePin)
+        if fallback then texture=fallback elseif not coords then return end
+    elseif not coords then return end
+    if not (atlas or texture) then return end
     return {atlas=atlas,texture=texture,coords=coords,r=red,g=green,b=blue,alpha=math.min(1,alpha*vertex)}
 end
-local function questDetails(icon,pin)
+local function readQuestieIcon(pin,region,fade)
+    local icon=readTexture(region,fade,pin)
+    if not icon then return end
     local data=safeTable(pin.data)
     if data then
         icon.title=safeText(data.Name)
@@ -102,6 +104,15 @@ local function questDetails(icon,pin)
                 ns.number(data.ObjectiveTargetId) and data.ObjectiveTargetId or 0,map,x,y)
         end
     end
+    return icon
+end
+local function emitMarker(emit,icon,pin,source,map,x,y,data)
+    if not icon then return end
+    icon.source,icon.map,icon.x,icon.y=source,map,x,y
+    if not icon.uiMapID and data and ns.number(data.uiMapID) then icon.uiMapID=data.uiMapID end
+    icon.id=icon.id or tostring(pin)
+    emit(icon)
+    return true
 end
 local function readIcon(pin,source)
     if not ns.safe(pin) or (pin.IsForbidden and pin:IsForbidden()) or not pin:IsVisible() then return end
@@ -110,9 +121,7 @@ local function readIcon(pin,source)
     if source=="Questie" then
         -- Questie can show a glow or quest badge over the main icon and keeps fake-hidden frames registered.
         if not ns.safe(pin.hidden) or pin.hidden then return end
-        local icon=readTexture(pin.texture,fade,pin)
-        if icon then questDetails(icon,pin) end
-        return icon
+        return readQuestieIcon(pin,pin.texture,fade)
     elseif source=="HandyNotes" then
         return readTexture(pin.texture,fade)
     elseif source=="GatherLite" then
@@ -140,57 +149,6 @@ local function readIcon(pin,source)
     return chosen
 end
 
-local projectedPoints=setmetatable({},{__mode="k"})
-local function projectedPin(copy,worldPins,ctx)
-    if copy.isQuestie~=true or tryMethod(copy,"IsVisible")~=true then return end
-    local source=safeTable(copy.source)
-    if not source or not worldPins[source] or not ns.safe(source.hidden) or source.hidden then return end
-    local iconMap,x,y=source.UiMapID,source.x,source.y
-    if not (ns.number(iconMap) and ns.number(x) and ns.number(y)) then return end
-    local cached=projectedPoints[source]
-    if not cached or cached.map~=iconMap or cached.x~=x or cached.y~=y then
-        cached={map=iconMap,x=x,y=y,point=ns.worldPoint(iconMap,x/100,y/100)}
-        if cached.point then projectedPoints[source]=cached end
-    end
-    local point=cached.point
-    if not point or point.map~=ctx.map or (point.x-ctx.x)^2+(point.y-ctx.y)^2>ns.db.radius^2 then return end
-    local fade=tryMethod(copy,"GetEffectiveAlpha")
-    local textures=safeTable(copy.textures)
-    if not textures or not ns.number(fade) or fade<=0 then return end
-    -- OpenMap MiniMap copies the glow before the primary Questie texture (ExternalPins.lua).
-    local icon=readTexture(textures[source.glowTexture and 2 or 1],fade,source)
-    if not icon then return end
-    questDetails(icon,source)
-    icon.source,icon.map,icon.x,icon.y="Questie",point.map,point.x,point.y
-    icon.id=icon.id or tostring(source)
-    return icon
-end
-
-local function projectedQuestie(pins,ctx,emit)
-    local map=OpenMapMinimapFrame
-    if not (map and Minimap and type(pins.worldmapPins)=="table"
-        and tryMethod(map,"IsVisible")==true) then return end
-    local nativeAlpha=tryMethod(Minimap,"GetEffectiveAlpha")
-    if tryMethod(Minimap,"IsVisible")==true and (not ns.number(nativeAlpha) or nativeAlpha>0) then return end
-    -- PadView.Build creates the external pin layer directly under its view, at ART_RANGE + 10.
-    -- Only inspect matching direct layers of this named minimap. Pins must belong to Questie's own registry.
-    local count,found=0,false
-    for _,view in ipairs({map:GetChildren()}) do
-        local level=tryMethod(view,"GetFrameLevel")
-        if ns.number(level) and tryMethod(view,"IsVisible")==true then
-            for _,layer in ipairs({view:GetChildren()}) do
-                if tryMethod(layer,"GetFrameLevel")==level+90 and tryMethod(layer,"IsVisible")==true then
-                    found=true
-                    for _,copy in ipairs({layer:GetChildren()}) do
-                        local ok,icon=pcall(projectedPin,copy,pins.worldmapPins,ctx)
-                        if ok and icon then emit(icon);count=count+1 end
-                    end
-                end
-            end
-        end
-    end
-    if found then return ("OpenMap MiniMap: %d visible pins"):format(count) end
-end
 local function hbdPosition(geometry)
     if type(geometry)~="table" then return end
     local ok,x,y,map=pcall(geometry.GetPlayerWorldPosition,geometry)
@@ -207,47 +165,49 @@ local function hbdPosition(geometry)
     if ok and ns.number(x) and ns.number(y) and ns.number(map) then return x,y,map end
 end
 
+local function pinOwner(registry,pin)
+    local owner
+    if type(registry)=="table" then
+        for ref,frames in pairs(registry) do
+            if type(frames)=="table" and frames[pin]~=nil then owner=ref end
+        end
+    end
+    return owner and ownerName(owner) or "HBD"
+end
+
 local function scan(pins,geometry,ctx,emit,fixed)
     if type(pins)~="table" or type(pins.activeMinimapPins)~="table" then return "unavailable" end
     if not next(pins.activeMinimapPins) then return "visible pins: 0" end
     local hbdX,hbdY,hbdMap=hbdPosition(geometry)
     if not hbdMap and fixed~="Questie" then return "position unavailable" end
-    local owners={}
-    if not fixed and type(pins.minimapPinRegistry)=="table" then
-        for ref,frames in pairs(pins.minimapPinRegistry) do
-            if type(frames)=="table" then
-                local name=ownerName(ref)
-                for pin in pairs(frames) do owners[pin]=name end
-            end
-        end
-    end
     local count,inRange=0,0
     local radiusSquared=ns.db.radius^2
     -- RareScanner registers with a private anonymous owner. Its minimap template supplies this method.
     local rareScannerEnter=type(RSMinimapPinMixin)=="table" and RSMinimapPinMixin.OnEnter
     for pin,data in pairs(pins.activeMinimapPins) do
-        local source=fixed or owners[pin] or "HBD"
-        if not fixed and type(rareScannerEnter)=="function" and ns.safe(pin) and pin.OnEnter==rareScannerEnter then
-            source="RareScanner"
+        local x,y
+        if hbdMap and pointOK(data) and ns.number(data.instanceID) and data.instanceID==hbdMap then
+            -- Convert the source library's displacement from its swapped axes to the compass axes.
+            x,y=ctx.x+(data.y-hbdY),ctx.y+(data.x-hbdX)
+        elseif not hbdMap and fixed=="Questie" and ns.safe(pin) and pin.miniMapIcon==true
+            and ns.number(pin.x) and ns.number(pin.y) then
+            local ok,point=pcall(ns.worldPoint,pin.UiMapID,pin.x/100,pin.y/100)
+            if ok and point and point.map==ctx.map then x,y=point.x,point.y end
         end
-        if ns.sourceOn(source) then
-            local x,y
-            if hbdMap and pointOK(data) and ns.number(data.instanceID) and data.instanceID==hbdMap then
-                -- Convert the source library's displacement from its swapped axes to the compass axes.
-                x,y=ctx.x+(data.y-hbdY),ctx.y+(data.x-hbdX)
-            elseif not hbdMap and fixed=="Questie" and ns.safe(pin) and pin.miniMapIcon==true
-                and ns.number(pin.x) and ns.number(pin.y) then
-                local ok,point=pcall(ns.worldPoint,pin.UiMapID,pin.x/100,pin.y/100)
-                if ok and point and point.map==ctx.map then x,y=point.x,point.y end
+        if x and (x-ctx.x)^2+(y-ctx.y)^2<=radiusSquared then
+            local source=fixed
+            if not source then
+                if type(rareScannerEnter)=="function" and ns.safe(pin) and pin.OnEnter==rareScannerEnter then
+                    source="RareScanner"
+                else
+                    -- HBD indexes each owner's registered frames by pin. Only look up nearby active pins.
+                    source=pinOwner(pins.minimapPinRegistry,pin)
+                end
             end
-            if x and (x-ctx.x)^2+(y-ctx.y)^2<=radiusSquared then
+            if ns.sourceOn(source) then
                 inRange=inRange+1
                 local readOK,icon=pcall(readIcon,pin,source)
-                if readOK and icon then
-                    icon.source,icon.map,icon.x,icon.y=source,ctx.map,x,y
-                    if not icon.uiMapID and safeTable(data) and ns.number(data.uiMapID) then icon.uiMapID=data.uiMapID end
-                    icon.id=icon.id or tostring(pin)
-                    emit(icon)
+                if readOK and emitMarker(emit,icon,pin,source,ctx.map,x,y,safeTable(data)) then
                     count=count+1
                 end
             end
@@ -271,7 +231,14 @@ ns.register("Questie",function(ctx,emit)
         geometry=LibStub and LibStub("HereBeDragonsQuestie-2.0",true)
     end
     if not pins then return "not installed / no private API" end
-    local ok,projected=pcall(projectedQuestie,pins,ctx,emit)
-    if ok and projected then return projected end
+    if OpenMapMinimapFrame and ns.readOpenMapMinimapQuestie then
+        local ok,projected=pcall(ns.readOpenMapMinimapQuestie,pins,ctx,function(source,copy,region,point)
+            local fade=tryMethod(copy,"GetEffectiveAlpha")
+            if not ns.number(fade) or fade<=0 then return end
+            local icon=readQuestieIcon(source,region,fade)
+            return emitMarker(emit,icon,source,"Questie",point.map,point.x,point.y)
+        end)
+        if ok and projected then return projected end
+    end
     return scan(pins,geometry,ctx,emit,"Questie")
 end)

@@ -1,5 +1,9 @@
-name: Lua smoke tests
-on: [push, pull_request]
+name: Test and package
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -8,4 +12,59 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y lua5.1
-      - run: luac5.1 -p ForeverCompass/*.lua && lua5.1 tests/smoke.lua
+      - run: find ForeverCompass tests -name '*.lua' -type f -exec luac5.1 -p {} + && lua5.1 tests/smoke.lua
+      - name: Build and verify installable ZIP
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          if [[ -n "$RELEASE_TAG" ]]; then
+            python3 tools/package.py --tag "$RELEASE_TAG"
+          else
+            python3 tools/package.py
+          fi
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: forever-compass-package
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: forever-compass-package
+          path: dist
+      - name: Publish ZIP and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          zip="ForeverCompass-$RELEASE_TAG.zip"
+          checksum="$zip.sha256"
+          (cd dist && sha256sum --check "$checksum")
+          if assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'); then
+            existing=$(mktemp -d)
+            for name in "$zip" "$checksum"; do
+              if grep -Fxq -- "$name" <<< "$assets"; then
+                gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$existing"
+                cmp "$existing/$name" "dist/$name"
+              else
+                gh release upload "$RELEASE_TAG" "dist/$name" --repo "$GITHUB_REPOSITORY"
+              fi
+            done
+          else
+            flags=()
+            if [[ "$RELEASE_TAG" == *-* ]]; then flags+=(--prerelease); fi
+            gh release create "$RELEASE_TAG" "dist/$zip" "dist/$checksum" \
+              --repo "$GITHUB_REPOSITORY" --verify-tag --title "Forever Compass $RELEASE_TAG" \
+              --notes "Download $zip from Assets and extract its ForeverCompass folder into Interface/AddOns." \
+              --generate-notes "${flags[@]}"
+          fi

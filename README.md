@@ -1,10 +1,10 @@
 # Forever Compass
 
-A transparent exploration ribbon and an independently movable navigation arrow for World of Warcraft: Forever. **0.3.1-alpha** targets interface 16001.
+A transparent exploration ribbon and an independently movable navigation arrow for World of Warcraft: Forever. **0.3.2-alpha** targets interface 16001.
 
 ## Installation
 
-Download the installable ZIP from [GitHub Releases](https://github.com/Syntax555/forever-compass/releases). Extract its **ForeverCompass** directory into:
+Open the newest version on [GitHub Releases](https://github.com/Syntax555/forever-compass/releases) and download the `ForeverCompass-v…zip` installation package under **Assets**. Extract its **ForeverCompass** directory into:
 
     World of Warcraft/_forever_/Interface/AddOns/ForeverCompass/
 
@@ -46,7 +46,7 @@ The first active navigation source wins in this order: **Shortest Path Forever, 
 | OpenMap Minimap | Native mode uses visible HBD pins. In the audited 0.1.14.5 custom layout, visible Questie copies retain their source coordinates and original art. |
 | Forever Nodes, OpenMap Tweaks, DungeonJournal, HiddenMaps, GatherMate2 | Pending a filtered, precise provider for the closed-world-map case. |
 
-Source refreshes run at a bounded interval independently of repainting. While stationary, the per-frame update detaches and unchanged snapshots skip repainting. Disabling the compass cancels the ticker. No copied source database is needed.
+Source refreshes run at a bounded interval independently of repainting. While stationary, the per-frame update detaches and unchanged snapshots skip repainting. A steady heading reuses the compass scale. Pooled marker textures retain their original artwork until the source changes it. Disabling the compass cancels the ticker. No copied source database is needed.
 
 ## Provider API (v1, experimental)
 
@@ -63,6 +63,13 @@ Call after Forever Compass has loaded:
     end)
 
 Use ForeverCompassAPI.UnregisterProvider("Example") when removing a provider. The context includes `x`, `y`, `map` (world instance ID) and `facing`. A marker needs a world `map/x/y` and an original `atlas` or `texture`. Add a stable `id`, a `title`, and optionally `uiMapID/mapX/mapY` with 0–1 fractions, crop `coords` (four or eight values), `r/g/b` and `alpha`. An explicit `dedupeKey` can link identical markers from multiple sources. Use `ForeverCompassAPI.InvalidateProvider(owner)` after a source filter changes. Provider calls are synchronous and isolated. Supply already-filtered output and keep ownership of your add-on's frames and settings.
+
+## Development
+
+- `Providers.lua`, `OpenMapMinimap.lua` and `MapSources.lua` read filtered source markers. `Markers.lua` validates, deduplicates and ranks them.
+- `NavigationSources.lua` adapts each route engine. `Navigation.lua` chooses the current guidance point.
+- `Runtime.lua` handles events and refresh timing. `Display.lua` positions the ribbon, arrow and reused textures. `Settings.lua` handles presentation and source switches.
+- Run `lua5.1 tests/smoke.lua` for the regression suite and `python3 tools/package.py` to build the installable ZIP and SHA-256 checksum. Version tags publish both files as release assets.
 
 ## References
 

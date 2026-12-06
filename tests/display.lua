@@ -11,6 +11,7 @@ for _, method in ipairs({
     methods[method] = noop
 end
 function methods:SetPoint(...)
+    self.anchorWrites=(self.anchorWrites or 0)+1
     self.anchor = { ... }
 end
 function methods:ClearAllPoints()
@@ -20,10 +21,12 @@ function methods:SetScript(event, listener)
     self[event] = listener
 end
 function methods:SetTexture(file)
+    self.artWrites=(self.artWrites or 0)+1
     self.file = file
     self.atlas = nil
 end
 function methods:SetAtlas(atlas)
+    self.artWrites=(self.artWrites or 0)+1
     self.atlas = atlas
     self.file = nil
 end
@@ -97,6 +100,7 @@ ns.collect = function() ns.markers=empty end
 ForeverCompassDB = nil
 assert(loadfile("ForeverCompass/Display.lua"))("ForeverCompass", ns)
 assert(loadfile("ForeverCompass/Settings.lua"))("ForeverCompass", ns)
+assert(loadfile("ForeverCompass/Runtime.lua"))("ForeverCompass", ns)
 local driver
 for _, frame in ipairs(frames) do
     if frame.OnEvent then driver = frame end
@@ -165,12 +169,13 @@ assert(arrow.shown)
 
 context.facing=0
 target={x=100,y=0,map=1,kind="walk"}
+local iconFile,iconOpacity="Nearby",1
 ns.collect=function()
     ns.markers={
         {x=260,y=0,distance=260,alpha=1,texture="Outside"},
         {x=238,y=0,distance=238,alpha=1,texture="Overlapping"},
-        {x=234,y=43,distance=238,alpha=1,texture="Nearby",title="Defias Cutpurse",
-            precision="questie",mapX=.45234,mapY=.28532},
+        {x=234,y=43,distance=238,alpha=iconOpacity,texture=iconFile,artKey=iconFile,
+            title="Defias Cutpurse",precision="questie",mapX=.45234,mapY=.28532},
         {x=150,y=-70,distance=165,alpha=1,title="No artwork"},
     }
 end
@@ -208,7 +213,6 @@ SlashCmdList.FOREVERCOMPASS("explore on")
 tick()
 assert(drawn("Nearby"), "turning exploration on restores eligible markers")
 
-local markerSnapshot=ns.collect
 ns.collect=function()
     ns.markers={{x=35,y=0,distance=35,alpha=1,texture="QuestUnderRoute",
         title="Defias Cutpurse",precision="questie"}}
@@ -216,15 +220,39 @@ end
 tick()
 assert(arrow.shown and drawn("QuestUnderRoute"), "the exact quest point and detached direction cue can share a bearing")
 assert(drawn("QuestUnderRoute").anchor[4]==0, "avoid moving the quest marker off its true bearing")
-ns.collect=markerSnapshot
-tick()
-
 target=nil
+ns.collect=function()
+    ns.markers={{x=234,y=43,alpha=iconOpacity,texture=iconFile,artKey=iconFile}}
+end
+tick()
 local nearby=drawn("Nearby")
 local oldSize=nearby.width
+local oldArt=nearby.artWrites
+local function tickWrites()
+    local writes=0
+    for _, texture in ipairs(textures) do
+        if texture.parent==ribbon and texture.layer=="ARTWORK" and texture.file=="Interface\\Buttons\\WHITE8X8" then
+            writes=writes+(texture.anchorWrites or 0)
+        end
+    end
+    return writes
+end
+local oldTicks=tickWrites()
 context.x,context.y=117,21.5
 tick()
 assert(drawn("Nearby") and drawn("Nearby").width>oldSize, "approaching a point enlarges its original icon")
+assert(drawn("Nearby")==nearby and nearby.artWrites==oldArt, "forward motion must retain the pooled source art")
+assert(tickWrites()==oldTicks, "moving without turning must not redraw the compass scale")
+local oldAlpha=nearby.alpha
+iconOpacity=.5
+tick()
+assert(nearby.alpha<oldAlpha and nearby.artWrites==oldArt, "source fades update alpha without reassigning the icon")
+iconFile="Updated icon"
+tick()
+assert(drawn(iconFile)==nearby and nearby.artWrites==oldArt+1, "changed source art must be applied once")
+context.facing=.05
+tick()
+assert(tickWrites()>oldTicks, "turning must update the compass scale")
 for _=1,3 do tick() end
 assert(not driver.OnUpdate, "stationary UI sleeps and uses the bounded source checks")
 
