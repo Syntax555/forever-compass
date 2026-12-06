@@ -2,6 +2,7 @@ local addon,ns=...
 local pi=math.pi
 local gold={.90,.75,.47}
 local pale={.85,.83,.76}
+local media="Interface\\AddOns\\"..addon.."\\Media\\"
 local function color(t,c,a) t:SetColorTexture(c[1],c[2],c[3],a or 1) end
 local function tex(f,layer)
     return f:CreateTexture(nil,layer or "ARTWORK")
@@ -14,11 +15,14 @@ local function label(f,size,c)
 end
 local ribbon=CreateFrame("Frame",nil,UIParent)
 local arrow=CreateFrame("Frame",nil,UIParent)
-ribbon:SetSize(360,65); arrow:SetSize(190,92)
+ribbon:SetSize(360,65); arrow:SetSize(190,104)
 ribbon:SetFrameStrata("MEDIUM"); arrow:SetFrameStrata("MEDIUM")
 ribbon:Hide(); arrow:Hide()
-local strips,ticks,letters,icons,lines={},{},{},{},{}
-for i=1,32 do strips[i]=tex(ribbon,"BACKGROUND") end
+local backdrop=tex(ribbon,"BACKGROUND")
+backdrop:SetTexture(media.."RibbonFade")
+backdrop:SetPoint("TOPLEFT",ribbon,"TOPLEFT",0,-6)
+backdrop:SetPoint("BOTTOMRIGHT",ribbon,"BOTTOMRIGHT",0,6)
+local ticks,letters,icons={},{},{}
 for i=1,27 do ticks[i]=tex(ribbon) end
 for i=1,8 do letters[i]=label(ribbon,11,pale) end
 for i=1,8 do icons[i]=tex(ribbon,"OVERLAY"); icons[i]:Hide() end
@@ -30,30 +34,17 @@ local arrowLabel=label(arrow,12,gold)
 arrowLabel:SetPoint("BOTTOM",0,6)
 local detail=label(arrow,10,pale)
 detail:SetPoint("BOTTOM",0,21)
-for i=1,44 do
-    local l=arrow:CreateLine(nil,"ARTWORK")
-    l:SetThickness(1.7)
-    lines[i]=l
-end
-local function shape(angle)
-    local sin,cos=math.sin(angle),math.cos(angle)
-    local i=0
-    local function line(x1,y1,x2,y2,c)
-        i=i+1
-        local l=lines[i]
-        l:SetColorTexture(c[1],c[2],c[3],1)
-        l:SetStartPoint("CENTER",arrow,x1*cos+y1*sin, -x1*sin+y1*cos+10)
-        l:SetEndPoint("CENTER",arrow,x2*cos+y2*sin, -x2*sin+y2*cos+10)
-        l:Show()
+local arrowIcon=tex(arrow)
+arrowIcon:SetTexture(media.."NavigationArrow")
+arrowIcon:SetSize(64,64)
+arrowIcon:SetPoint("TOP",arrow,"TOP",0,-2)
+local lastAngle
+local function aim(angle)
+    if angle~=lastAngle then
+        arrowIcon:SetRotation(angle)
+        lastAngle=angle
     end
-    -- Two shaded triangular wings; original procedural artwork.
-    for n=1,20 do
-        local t=n/20
-        line(0,23-30*t,-15*t,23-38*t,{.96,.85,.58})
-        line(0,23-30*t,15*t,23-38*t,{.71,.55,.31})
-    end
-    line(0,23,-15,-15,gold);line(0,23,15,-15,gold)
-    line(-15,-15,0,-7,gold);line(15,-15,0,-7,gold)
+    arrowIcon:Show()
 end
 local function setupFrame(f,xkey,ykey,anchor)
     f:SetMovable(true);f:SetClampedToScreen(true);f:RegisterForDrag("LeftButton")
@@ -65,7 +56,9 @@ local function setupFrame(f,xkey,ykey,anchor)
         if x and y and ux and uy then
             local factor=self:GetEffectiveScale()/UIParent:GetEffectiveScale()
             ns.db[xkey]=x*factor-ux
-            ns.db[ykey]=y*factor-(anchor=="TOP" and UIParent:GetHeight() or 0)
+            local half=UIParent:GetHeight()/2
+            ns.db[ykey]=y*factor-(uy+(anchor=="TOP" and half or -half))
+            if self==arrow then ns.db.arrowDetached=true end
             ns.layout()
         end
     end)
@@ -77,13 +70,14 @@ function ns.layout()
     ribbon:SetScale(d.scale);arrow:SetScale(d.scale)
     ribbon:SetSize(d.width,65)
     ribbon:ClearAllPoints();ribbon:SetPoint("CENTER",UIParent,"TOP",d.x/d.scale,d.y/d.scale)
-    arrow:ClearAllPoints();arrow:SetPoint("CENTER",UIParent,"BOTTOM",d.ax/d.scale,d.ay/d.scale)
-    for _,f in ipairs({ribbon,arrow}) do f:EnableMouse(not d.locked) end
-    local w=d.width/32
-    for i,t in ipairs(strips) do
-        t:ClearAllPoints();t:SetPoint("TOPLEFT",(i-1)*w,-9);t:SetSize(w+.2,51)
-        color(t,{.045,.045,.045},.75*math.min(1,(i-1)/5,(32-i)/5))
+    arrow:ClearAllPoints()
+    if d.arrowDetached then
+        arrow:SetPoint("CENTER",UIParent,"BOTTOM",d.ax/d.scale,d.ay/d.scale)
+    else
+        arrow:SetPoint("TOP",ribbon,"BOTTOM",0,0)
     end
+    ribbon:EnableMouse(not d.locked)
+    arrow:EnableMouse(not d.locked)
 end
 local dirs={"N","NW","W","SW","S","SE","E","NE"}
 local function place(t,offset,y)
@@ -91,11 +85,12 @@ local function place(t,offset,y)
 end
 local function drawRibbon(ctx,target)
     local w=ns.db.width
+    local projection=w*.9
     local step=pi/24
     local index=math.floor(ctx.facing/step)
     for i,t in ipairs(ticks) do
         local n=index+i-14
-        local x=ns.offset(n*step,ctx.facing,w)
+        local x=ns.offset(n*step,ctx.facing,projection)
         local a=ns.clamp((1-math.abs(x)/(w/2))*3,0,1)
         local major=n%6==0
         t:SetSize(major and 1.5 or 1,major and 10 or 5)
@@ -103,18 +98,18 @@ local function drawRibbon(ctx,target)
         t:SetShown(math.abs(x)<=w/2)
     end
     for i,l in ipairs(letters) do
-        local x=ns.offset((i-1)*pi/4,ctx.facing,w)
+        local x=ns.offset((i-1)*pi/4,ctx.facing,projection)
         l:SetText(dirs[i]);l:SetAlpha(ns.clamp((1-math.abs(x)/(w/2))*3,0,1))
         place(l,x,15);l:SetShown(math.abs(x)<w/2)
     end
     local used={}
     if target then
-        local x=ns.clamp(ns.offset(ns.bearing(ctx.x,ctx.y,target.x,target.y),ctx.facing,w),-w/2+8,w/2-8)
+        local x=ns.clamp(ns.offset(ns.bearing(ctx.x,ctx.y,target.x,target.y),ctx.facing,projection),-w/2+8,w/2-8)
         place(routeMark,x,-18);routeMark:Show();used[1]=x
     else routeMark:Hide() end
     local n=0
     for _,m in ipairs(ns.markers) do
-        local x=ns.offset(ns.bearing(ctx.x,ctx.y,m.x,m.y),ctx.facing,w)
+        local x=ns.offset(ns.bearing(ctx.x,ctx.y,m.x,m.y),ctx.facing,projection)
         if math.abs(x)<w/2-10 and n<#icons then
             local free=true
             for _,u in ipairs(used) do if math.abs(x-u)<24 then free=false;break end end
@@ -134,7 +129,7 @@ local function drawRibbon(ctx,target)
                 t:SetVertexColor(ns.number(m.r) and m.r or 1,ns.number(m.g) and m.g or 1,ns.number(m.b) and m.b or 1)
                 local near=1-ns.clamp(m.distance/ns.db.radius,0,1)
                 local size=11+10*near
-                t:SetSize(size,size);t:SetAlpha(m.alpha*(.35+.65*near)*ns.clamp((w/2-math.abs(x))/25,0,1))
+                t:SetSize(size,size);t:SetAlpha(m.alpha*math.sqrt(near)*ns.clamp((w/2-math.abs(x))/25,0,1))
                 place(t,x,-18);t:Show()
             end
         end
@@ -143,26 +138,44 @@ local function drawRibbon(ctx,target)
 end
 local de=GetLocale()=="deDE"
 local function text(en,ger) return de and ger or en end
+local cues={
+    jump=text("Jump ahead","Sprung voraus"),
+    fall=text("Drop ahead","Abstieg voraus"),
+    lift=text("Lift ahead","Aufzug voraus"),
+}
+local function routeLabel(t)
+    if t.kind=="waypoint" then return text("Direct waypoint","Direkter Wegpunkt") end
+    if t.kind=="ride" then return text("Board transport","Zum Transport") end
+    return cues[t.cue] or text("Next route point","Nächster Routenpunkt")
+end
+local function distanceLabel(t)
+    local units=ns.db.units
+    local factor=units=="m" and .9144 or 1
+    local distance=("%d %s"):format(math.floor(t.distance*factor+.5),units)
+    if t.total then
+        return distance..(" / %d %s"):format(math.floor(t.total*factor+.5),units)
+    end
+    return distance
+end
 local function drawArrow(ctx,t,state)
     if not ns.db.arrow then arrow:Hide();return end
     if t then
-        shape(-ns.delta(ns.bearing(ctx.x,ctx.y,t.x,t.y),ctx.facing))
-        detail:SetText(t.kind=="waypoint" and text("Direct waypoint","Direkter Wegpunkt") or text("Next route point","Nächster Routenpunkt"))
-        arrowLabel:SetText(("%d yd%s"):format(math.floor(t.distance+.5),t.total and ("  /  "..math.floor(t.total+.5).." yd") or ""))
-        for _,l in ipairs(lines) do l:Show() end
+        aim(ns.delta(ns.bearing(ctx.x,ctx.y,t.x,t.y),ctx.facing))
+        detail:SetText(routeLabel(t))
+        arrowLabel:SetText(distanceLabel(t))
         arrow:Show()
     elseif state=="transport" or state=="transition" then
-        for _,l in ipairs(lines) do l:Hide() end
+        arrowIcon:Hide()
         detail:SetText("PathLab");arrowLabel:SetText(text("Travel / transition","Transport / Übergang"));arrow:Show()
     elseif not ns.db.locked then
-        shape(0);detail:SetText(text("Drag to move","Zum Verschieben ziehen"));arrowLabel:SetText("");arrow:Show()
+        aim(0);detail:SetText(text("Drag to move","Zum Verschieben ziehen"));arrowLabel:SetText("");arrow:Show()
     else arrow:Hide() end
 end
 local refresh,render=0,0
 local target,state,lastMap
 local demo=false
 local driver=CreateFrame("Frame")
-local function update(elapsed)
+local function update(_,elapsed)
     if not ns.db or not ns.db.enabled then ribbon:Hide();arrow:Hide();return end
     render=render+elapsed;refresh=refresh+elapsed
     if render<.05 then return end
@@ -170,7 +183,7 @@ local function update(elapsed)
     local ctx=ns.position()
     if demo then
         ctx={x=0,y=0,map=0,facing=0}
-        target={map=0,x=100,y=-40,distance=108,total=480,kind="walk"}
+        target={map=0,x=84,y=-68,distance=108,total=480,kind="walk"}
         ns.markers={{x=110,y=110,distance=155,alpha=1,atlas="QuestNormal"},{x=150,y=-150,distance=212,alpha=1,atlas="TaxiNode_Neutral"}}
     elseif not ctx then
         ribbon:Hide();arrow:Hide();ns.markers={};target=nil;lastMap=nil;refresh=1;return
@@ -207,6 +220,8 @@ local function slash(msg)
     elseif cmd=="lock" then ns.db.locked=true
     elseif cmd=="unlock" then ns.db.locked=false
     elseif cmd=="arrow" then ns.db.arrow=not ns.db.arrow
+    elseif cmd=="arrowattach" then ns.db.arrowDetached=false
+    elseif cmd=="units" and (arg=="yd" or arg=="m") then ns.db.units=arg
     elseif cmd=="explore" then ns.db.exploration=not ns.db.exploration
     elseif cmd=="radius" and tonumber(arg) then ns.db.radius=ns.clamp(tonumber(arg),25,1000)
     elseif cmd=="scale" and tonumber(arg) then ns.db.scale=ns.clamp(tonumber(arg),.6,1.8)
@@ -219,8 +234,8 @@ local function slash(msg)
     elseif cmd=="status" then status();return
     elseif cmd=="reset" then ForeverCompassDB=nil;ns.loadDB()
     else
-        ns.print("/fc on|off, unlock|lock, arrow, explore, radius 250, width 360, scale 1, demo, status, reset")
-        ns.print("/fc source Questie off (or on)");return
+        ns.print("/fc on|off, unlock|lock, arrow, arrowattach, explore, radius 250, width 360, scale 1")
+        ns.print("/fc demo, status, reset, units yd|m, source Questie off|on");return
     end
     apply()
 end

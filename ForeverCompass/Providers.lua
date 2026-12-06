@@ -2,61 +2,110 @@ local _,ns=...
 local function pointOK(p)
     return ns.safe(p) and type(p)=="table" and ns.number(p.x) and ns.number(p.y)
 end
--- The first leg starts at the player (PathLab public API contract).
--- Never replace its routing decisions with a straight line to the destination.
-function ns.pathTarget(ctx,api)
-    if not api or type(api.HasRoute)~="function" or type(api.GetRoute)~="function" then return nil,"missing" end
-    local active,total=api.HasRoute()
-    if not ns.safe(active) or not active then return nil,"idle" end
-    local legs=api.GetRoute()
-    if not ns.safe(legs) or type(legs)~="table" then return nil,"waiting" end
-    local leg=legs[1]
-    if not ns.safe(leg) or type(leg)~="table" or not ns.number(leg.map) or leg.map~=ctx.map then return nil,"transition" end
-    local points=leg.points
-    if not ns.safe(points) or type(points)~="table" then return nil,"waiting" end
-    local chosen,kind
-    if not ns.safe(leg.kind) then return nil,"waiting" end
-    if leg.kind=="ride" then
-        local p=points[1]
-        if pointOK(p) and ns.distance(ctx.x,ctx.y,p.x,p.y)>7 then chosen,kind=p,"ride"
-        else return nil,"transport" end
-    else
-        local last
-        for i=1,math.min(#points,2048) do
-            local p=points[i]
-            if pointOK(p) then
-                last=p
-                if ns.distance(ctx.x,ctx.y,p.x,p.y)>7 then chosen=p; break end
+local actionMarks = {
+    {"lifts", "lift"},
+    {"falls", "fall"},
+    {"jumps", "jump"},
+}
+local arrivalRadius = 2
+
+local function legState(leg, map)
+    if not ns.safe(leg) or type(leg) ~= "table" or not ns.number(leg.map) then
+        return "waiting"
+    end
+    if leg.map ~= map then return "transition" end
+    if not ns.safe(leg.kind) then return "waiting" end
+    if leg.kind == "ride" then return "transport" end
+    return leg.kind == "walk" and "walk" or "waiting"
+end
+
+local function actionAt(leg, point)
+    for _, action in ipairs(actionMarks) do
+        local marks = leg[action[1]]
+        if ns.safe(marks) and type(marks) == "table" then
+            for _, mark in ipairs(marks) do
+                if pointOK(mark) and mark.x == point.x and mark.y == point.y then return action[2] end
             end
         end
-        chosen=chosen or last
-        kind="walk"
     end
-    if not chosen then return nil,"waiting" end
-    local d=ns.distance(ctx.x,ctx.y,chosen.x,chosen.y)
-    if d<2 then return nil,"arrived" end
-    return {map=ctx.map,x=chosen.x,y=chosen.y,distance=d,total=ns.number(total) and total or nil,kind=kind},"active"
 end
+
+function ns.pathTarget(ctx, api)
+    if not ns.safe(api) or type(api) ~= "table"
+        or type(api.HasRoute) ~= "function" or type(api.GetRoute) ~= "function" then
+        return nil, "missing"
+    end
+    local active, remaining = api.HasRoute()
+    if not ns.safe(active) or type(active) ~= "boolean" then return nil, "waiting" end
+
+    local legs = api.GetRoute()
+    if not ns.safe(legs) then return nil, "waiting" end
+    if legs == nil then return nil, active and "waiting" or "idle" end
+    if type(legs) ~= "table" then return nil, "waiting" end
+    local leg = legs[1]
+    local state = legState(leg, ctx.map)
+    if state ~= "walk" then return nil, state end
+    -- PathLab can retain an itinerary during transport or while replacing a stale line.
+    if not active then return nil, "waiting" end
+
+    local points = leg.points
+    if not ns.safe(points) or type(points) ~= "table" or #points < 2 then return nil, "waiting" end
+    -- PathLab prepends the player's projection onto the line, then its already ordered points ahead.
+    -- A small radius avoids bouncing on a reached point without cutting across a nearby bend.
+    local valid = false
+    for i = 2, #points do
+        local p = points[i]
+        if pointOK(p) then
+            valid = true
+            local distance = ns.distance(ctx.x, ctx.y, p.x, p.y)
+            if distance > arrivalRadius then
+                return {
+                    map = ctx.map, x = p.x, y = p.y, distance = distance,
+                    total = ns.number(remaining) and remaining >= 0 and remaining or nil,
+                    kind = "walk", cue = actionAt(leg, p),
+                }, "active"
+            end
+        end
+    end
+    if not valid then return nil, "waiting" end
+    local following = legs[2]
+    if not ns.safe(following) then return nil, "waiting" end
+    if following == nil then return nil, "arrived" end
+    local nextState = legState(following, ctx.map)
+    return nil, nextState == "walk" and "waiting" or nextState
+end
+
 local function waypoint()
     if not C_Map or not C_Map.GetUserWaypoint then return end
-    local p=C_Map.GetUserWaypoint()
-    if not ns.safe(p) or not p or not ns.safe(p.position) or not p.position then return end
-    local x,y=p.position:GetXY()
-    return ns.worldPoint(p.uiMapID,x,y)
+    local p = C_Map.GetUserWaypoint()
+    if not ns.safe(p) or type(p) ~= "table" then return end
+    local position = p.position
+    if not ns.safe(position) or not position then return end
+    if type(position.GetXY) == "function" then
+        local x, y = position:GetXY()
+        return ns.worldPoint(p.uiMapID, x, y)
+    end
+    return ns.worldPoint(p.uiMapID, position.x, position.y)
 end
+
 function ns.navigation(ctx)
     if ns.sourceOn("PathLab") then
-        local ok,target,state=pcall(ns.pathTarget,ctx,_G.PathlabAPI)
-        ns.status.PathLab=ok and state or "error"
-        if ok and target then return target end
-        -- Do not silently substitute a direct waypoint for an active route.
-        if not ok or (state~="idle" and state~="missing") then return nil,state end
-    else ns.status.PathLab="disabled" end
+        local ok, target, state = pcall(ns.pathTarget, ctx, _G.PathlabAPI)
+        ns.status.PathLab = ok and state or "error"
+        if not ok then return nil, "error" end
+        if target then return target, state end
+        if state ~= "idle" and state ~= "missing" then return nil, state end
+    else
+        ns.status.PathLab = "disabled"
+    end
     if not ns.sourceOn("Blizzard") then return end
-    local ok,p=pcall(waypoint)
-    if ok and p and p.map==ctx.map then
-        p.distance=ns.distance(ctx.x,ctx.y,p.x,p.y)
-        if p.distance>=2 then p.kind="waypoint";return p end
+    local ok, p = pcall(waypoint)
+    if ok and p and p.map == ctx.map then
+        p.distance = ns.distance(ctx.x, ctx.y, p.x, p.y)
+        if p.distance >= arrivalRadius then
+            p.kind = "waypoint"
+            return p, "active"
+        end
     end
 end
 local function ownerName(ref)

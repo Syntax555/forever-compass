@@ -1,25 +1,27 @@
 # Forever Compass
 
-A minimal exploration ribbon and independent navigation arrow for World of Warcraft: Forever (interface 16001). **0.1.0-alpha — experimental, not yet tested inside the game.**
+A minimal exploration ribbon and a gold, independently movable navigation arrow for World of Warcraft: Forever (interface 16001). **0.2.0-alpha.** The Lua tests run outside the game.
 
 ## Installation
 
-Download the repository ZIP from the green **Code → Download ZIP** button. Extract only the inner **ForeverCompass** directory into:
+Download the installable ZIP from [GitHub Releases](https://github.com/Syntax555/forever-compass/releases). Extract its **ForeverCompass** directory into:
 
     World of Warcraft/_forever_/Interface/AddOns/ForeverCompass/
 
-The TOC file must be directly inside that folder. Restart WoW or reload the UI if the addon is already installed. Enable Forever Compass on the character selection AddOns screen. PathLab is optional; TomTom is not required.
+The TOC file must be directly inside that folder. Restart WoW or reload the UI if the addon is already installed. Enable Forever Compass on the character selection AddOns screen. Install PathLab for routed navigation. The ribbon and native waypoint arrow also work on their own.
 
 ## Try it
 
 - /fc demo — toggle a synthetic demo of the compass and arrow.
 - /fc unlock — drag either display; /fc lock — make both click-through again.
+- /fc arrowattach — place the arrow below the ribbon again after moving it separately.
 - /fc status — show available provider status.
 - /fc source Questie off (or on) — toggle a source without changing its settings.
 - /fc source HBD off — disable shared minimap reading.
 - /fc source PathLab off — disable PathLab route display.
 - /fc explore — toggle nearby marker display.
 - /fc arrow — toggle the arrow.
+- /fc units m or /fc units yd — switch the arrow distances between metres and yards.
 - /fc radius 250 — exploration range in yards (25–1000).
 - /fc width 360 — ribbon width (240–600).
 - /fc scale 1 — UI scale (0.6–1.8).
@@ -27,13 +29,15 @@ The TOC file must be directly inside that folder. Restart WoW or reload the UI i
 
 ## Current implementation
 
-PathLab supplies the first current leg and ordered waypoints through its documented public API. The ribbon and arrow point toward a nearby route point, rather than the final destination. This first alpha uses a short distance threshold and does not implement a full route-progress or floor tracker. It displays a transport/transition state rather than directing the player across continents. Without an active PathLab route, a native user waypoint can be displayed as a direct waypoint. The addon never calculates, changes, or starts a PathLab route.
+The arrow starts below the ribbon. It turns relative to the player's heading and shows the distance to the next route point. A second number, when available, shows the remaining distance on PathLab's current leg. PathLab supplies that leg and the points ahead through its public API. Jump, drop and lift labels appear where PathLab's action marker matches the selected point. The arrow switches to a transport or transition message when appropriate.
+
+PathLab owns route calculation and progress. When PathLab reports no route or retained itinerary, the arrow can point directly at the game's user waypoint. The PathLab adapter was exercised against the [2.2.1 release's](https://www.curseforge.com/wow/addons/pathlab-precision-pathfinding/files/10074088) public API with simulated routes.
 
 Exploration uses a read-only snapshot of currently visible, unambiguous single-texture minimap pins from the shared HereBeDragons-Pins registry and Questie's private instance. These adapters are experimental and may omit pins or fail gracefully when a library changes. Shared HBD owners are identified heuristically; the HBD master switch is always available. Original source filtering, visibility and alpha are preserved where exposed; the compass adds its own range and collision limits. Minimap zoom limits coverage. Composite icons are deliberately omitted until tested. No database or external assets are copied.
 
 | Integration | Status |
 | --- | --- |
-| PathLab | Public API adapter implemented; client test pending |
+| PathLab | Tested with the 2.2.1 public API in a Lua harness. Client test pending. |
 | Blizzard user waypoint | Implemented; client test pending |
 | Shared HBD (HandyNotes, RareScanner, GatherLite, TomTom candidates) | Experimental; specific sources not verified in-game |
 | Questie | Experimental private HBD adapter; client test pending |
@@ -67,8 +71,8 @@ Original implementation; no third-party code or database vendored. License selec
 
 ## Client test checklist
 
-1. Enable Lua errors, enable the addon, and reload. Test demo mode and both movable frames.
-2. Start a PathLab route that turns around a wall. Check that the arrow follows the bend, not the destination; clear the route and check the arrow disappears.
-3. Test transport and a loading screen. Check stale markers are cleared.
+1. Enable Lua errors, enable the addon, and reload. Test demo mode, both movable frames and `/fc arrowattach`.
+2. Start a PathLab route that turns around a wall. Check turns in both directions, the next-point distance and the remaining leg distance. Clear the route and check that the arrow hides or switches to a separately set native waypoint.
+3. Test a PathLab jump, drop or lift, a transport and a loading screen. Check that the arrow shows the current cue and clears the previous one.
 4. Enable and disable Questie and HBD source filters with the world map closed; compare compass markers to visible minimap markers.
 5. Test a dense gathering zone, map changes, combat restrictions, and other addons missing. Report BugSack errors and client version with reproductions.
