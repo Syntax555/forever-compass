@@ -58,7 +58,7 @@ end
 
 local main, glow, overlay = region("quest-main", .5), region("quest-glow"), region("quest-overlay")
 local questPin = pin(glow, main, overlay)
-questPin.texture = main
+questPin.texture,questPin.glowTexture=main,glow
 questPin.UiMapID,questPin.x,questPin.y=42,45.234,28.532
 questPin.data={Name="Defias Cutpurse",Type="monster",Id=18,ObjectiveIndex=1,ObjectiveTargetId=94}
 quest.activeMinimapPins[questPin] = { instanceID = questMap, x = questX + 16, y = questY + 40 }
@@ -119,6 +119,62 @@ assert(marks["gatherlite-node"], "GatherLite resource art must survive the acces
 assert(marks["rarescanner-entity"], "RareScanner uses the base art rather than its state overlay")
 assert(marks["tomtom-dot"], "TomTom visible waypoint dot should be shown")
 assert(#ns.markers == 5, "skip distant and other-instance pins, unknown composites and broken frames")
+
+-- A combat-restricted texture getter must not discard an otherwise visible original Questie icon.
+local function restricted() error("restricted by the client") end
+env.Questie={usedIcons={[17]="exact-questie-art"}}
+questPin.data.Icon=17
+local getTexture,getTexCoord=main.GetTexture,main.GetTexCoord
+main.GetAtlas,main.GetTexture,main.GetTexCoord=restricted,restricted,restricted
+main.r,main.g,main.b,main.a=.6,.7,.8,.5
+assert(collect()["exact-questie-art"], "use Questie's actual texture and cached alpha")
+main.GetAtlas,main.GetTexture,main.GetTexCoord=nil,getTexture,getTexCoord
+main.r,main.g,main.b,main.a=nil,nil,nil,nil
+
+local getPlayer=questGeometry.GetPlayerWorldPosition
+questGeometry.GetPlayerWorldPosition=restricted
+questPin.miniMapIcon=true
+local projections=0
+env.CreateVector2D=function(x,y) return {x=x,y=y} end
+env.C_Map={
+    GetBestMapForUnit=function() return 42 end,
+    GetWorldPosFromMapPos=function(map,coords)
+        assert(map==42 and coords.x==questPin.x/100 and coords.y==questPin.y/100)
+        projections=projections+1
+        return 1,{GetXY=function() return 1060,256 end}
+    end,
+}
+assert(collect()["quest-main"], "the native Questie pin can use its authored C_Map point when HBD cannot read the player")
+questGeometry.GetPlayerWorldPosition=getPlayer
+
+local function tree(level,...)
+    local children={...}
+    return {
+        GetFrameLevel=function() return level end,
+        GetChildren=function() return unpack(children) end,
+        IsVisible=function() return true end,
+    }
+end
+local copy=pin()
+copy.isQuestie,copy.source,copy.textures=true,questPin,{glow,region("projected-main")}
+local foreign=pin()
+foreign.isQuestie,foreign.source,foreign.textures=true,{},copy.textures
+quest.worldmapPins={[questPin]={}}
+env.Minimap={IsVisible=function() return true end,GetEffectiveAlpha=function() return 0 end}
+env.OpenMapMinimapFrame=tree(10,tree(12,tree(102,copy,foreign)))
+marks=collect()
+assert(marks["projected-main"] and not marks["quest-main"], "native and copied pins must not both draw")
+assert(marks["projected-main"].x==1060 and marks["projected-main"].y==256 and marks["projected-main"].title=="Defias Cutpurse")
+assert(ns.status.Questie=="OpenMap MiniMap: 1 visible pins")
+local projectedOnce=projections
+assert(collect()["projected-main"] and projections==projectedOnce, "unchanged projected coordinates should reuse the result")
+copy.visible=false
+assert(not collect()["projected-main"], "a copy hidden by OpenMap must disappear")
+copy.visible=true
+questPin.hidden=true
+assert(not collect()["projected-main"], "a freshly hidden Questie source must disappear")
+questPin.hidden=nil
+env.Minimap,env.OpenMapMinimapFrame,env.C_Map,env.Questie=nil,nil,nil,nil
 
 main.vertexAlpha = 0
 resource.visible = false

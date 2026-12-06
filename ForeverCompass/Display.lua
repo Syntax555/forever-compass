@@ -33,7 +33,7 @@ local center=tex(ribbon,"OVERLAY")
 center:SetTexture(PIXEL);color(center,gold); center:SetSize(2,8);center:SetPoint("TOP",0,-3)
 local routeMark=tex(ribbon,"OVERLAY")
 local focused=label(ribbon,11,pale)
-focused:SetPoint("TOP",ribbon,"BOTTOM",0,6)
+focused:SetPoint("BOTTOM",ribbon,"TOP",0,2)
 local arrowLabel=label(arrow,12,gold)
 arrowLabel:SetPoint("BOTTOM",0,6)
 local detail=label(arrow,10,pale)
@@ -170,14 +170,23 @@ local function drawRibbon(ctx,target)
         local near=1-ns.clamp(distance/ns.db.radius,0,1)
         local size=(11+10*near)*ns.db.iconScale/100
         if distance>=2 and near>0 and math.abs(x)+size/2<w/2 then
-            local free=true
+            local free,hideRouteMark=true,false
             for i=1,occupied do
-                if math.abs(x-occupiedX[i])<(size+occupiedWidth[i])/2+3 then free=false;break end
+                if math.abs(x-occupiedX[i])<(size+occupiedWidth[i])/2+3 then
+                    if i==1 and target and ns.db.arrow and m.precision=="questie" then
+                        -- The larger navigation arrow still guides. Keep the quest point at its true bearing.
+                        hideRouteMark=true
+                    else
+                        free=false
+                        break
+                    end
+                end
             end
             if free then
                 local t=icons[n+1]
                 t:SetTexCoord(0,1,0,1)
                 if applyArt(t,m) then
+                    if hideRouteMark then routeMark:Hide() end
                     n=n+1
                     occupied=occupied+1
                     occupiedX[occupied],occupiedWidth[occupied]=x,size

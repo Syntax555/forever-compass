@@ -1,6 +1,6 @@
 # Forever Compass
 
-A transparent exploration ribbon and an independently movable navigation arrow for World of Warcraft: Forever. **0.3.0-alpha** targets interface 16001.
+A transparent exploration ribbon and an independently movable navigation arrow for World of Warcraft: Forever. **0.3.1-alpha** targets interface 16001.
 
 ## Installation
 
@@ -43,7 +43,7 @@ The first active navigation source wins in this order: **Shortest Path Forever, 
 | HandyNotes, RareScanner, GatherLite, TomTom | Visible shared HereBeDragons-Pins markers, including original main art. Coverage follows the minimap zoom and source visibility. |
 | OpenMap | Experimental saved pins reader for the audited world-map module layout. Obeys its enabled and pin visibility settings. |
 | Shortest Path Forever, PathLab, Polestar Guides, Blizzard | Optional navigation sources and native user waypoint. |
-| OpenMap Minimap | Native Minimap mode shares the visible HBD pins. Custom frame copies still need a separate source. |
+| OpenMap Minimap | Native mode uses visible HBD pins. In the audited 0.1.14.5 custom layout, visible Questie copies retain their source coordinates and original art. |
 | Forever Nodes, OpenMap Tweaks, DungeonJournal, HiddenMaps, GatherMate2 | Pending a filtered, precise provider for the closed-world-map case. |
 
 Source refreshes run at a bounded interval independently of repainting. While stationary, the per-frame update detaches and unchanged snapshots skip repainting. Disabling the compass cancels the ticker. No copied source database is needed.
@@ -79,5 +79,5 @@ Original implementation; no third-party code or database vendored. License selec
 1. Enable Lua errors, enable the addon, and reload. Test demo mode, both movable frames and `/fc arrowattach`.
 2. Start a PathLab route that turns around a wall. Check turns in both directions, the next-point distance and the remaining leg distance. Clear the route and check that the arrow hides or switches to a separately set native waypoint.
 3. Test a PathLab jump, drop or lift, a transport and a loading screen. Check that the arrow shows the current cue and clears the previous one.
-4. With the world map closed and `/fc explore on`, face a nearby Questie icon. Check the original icon, NPC name and map coordinates. Walk toward it and see the icon grow. Toggle its visibility in Questie. Check a HandyNotes pin and an OpenMap saved pin, including OpenMap's pin-visibility toggle.
+4. With the world map closed and `/fc explore on`, face a nearby Questie icon. Check its icon, NPC name and coordinates. Try native Minimap and OpenMap MiniMap's custom view, including with a route pointing toward the quest pin. Toggle its visibility in Questie. Check a HandyNotes pin and an OpenMap saved pin.
 5. Test a dense gathering zone, map changes, combat restrictions, and other addons missing. Report BugSack errors and client version with reproductions.

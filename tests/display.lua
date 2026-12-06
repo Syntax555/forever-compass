@@ -208,6 +208,17 @@ SlashCmdList.FOREVERCOMPASS("explore on")
 tick()
 assert(drawn("Nearby"), "turning exploration on restores eligible markers")
 
+local markerSnapshot=ns.collect
+ns.collect=function()
+    ns.markers={{x=35,y=0,distance=35,alpha=1,texture="QuestUnderRoute",
+        title="Defias Cutpurse",precision="questie"}}
+end
+tick()
+assert(arrow.shown and drawn("QuestUnderRoute"), "the exact quest point and detached direction cue can share a bearing")
+assert(drawn("QuestUnderRoute").anchor[4]==0, "avoid moving the quest marker off its true bearing")
+ns.collect=markerSnapshot
+tick()
+
 target=nil
 local nearby=drawn("Nearby")
 local oldSize=nearby.width
