@@ -15,6 +15,7 @@ function ns.pathTarget(ctx,api)
     local points=leg.points
     if not ns.safe(points) or type(points)~="table" then return nil,"waiting" end
     local chosen,kind
+    if not ns.safe(leg.kind) then return nil,"waiting" end
     if leg.kind=="ride" then
         local p=points[1]
         if pointOK(p) and ns.distance(ctx.x,ctx.y,p.x,p.y)>7 then chosen,kind=p,"ride"
@@ -77,7 +78,8 @@ local function readIcon(pin)
     local chosen
     for _,r in ipairs({pin:GetRegions()}) do
         if r:IsObjectType("Texture") and r:IsVisible() then
-            local a=r:GetEffectiveAlpha()
+            local a=r:GetAlpha()
+            if ns.number(a) and not (r.IsIgnoringParentAlpha and r:IsIgnoringParentAlpha()) then a=a*fade end
             local red,green,blue,vertex=r:GetVertexColor()
             if ns.number(a) and ns.number(red) and ns.number(green) and ns.number(blue) and ns.number(vertex) and a*vertex>0 then
                 local atlas=r.GetAtlas and r:GetAtlas()
