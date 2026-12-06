@@ -59,8 +59,19 @@ function ns.collect(ctx)
         local key=source..":"..tostring(p.id or (x..":"..y))
         if seen[key] then return end
         seen[key]=true
-        p.key,p.distance,p.alpha=key,d,ns.clamp(alpha,0,1)
-        result[#result+1]=p
+        local copy={x=x,y=y,map=map,key=key,distance=d,alpha=ns.clamp(alpha,0,1)}
+        for _,k in ipairs({"atlas","texture","r","g","b"}) do
+            if ns.safe(p[k]) then copy[k]=p[k] end
+        end
+        if ns.safe(p.coords) and type(p.coords)=="table" and (#p.coords==4 or #p.coords==8) then
+            local coords={}
+            for i=1,#p.coords do
+                if not ns.number(p.coords[i]) then coords=nil;break end
+                coords[i]=p.coords[i]
+            end
+            copy.coords=coords
+        end
+        result[#result+1]=copy
     end
     for id,read in pairs(ns.providers) do
         if ns.sourceOn(id) then
@@ -69,7 +80,7 @@ function ns.collect(ctx)
         else ns.status[id]="disabled" end
     end
     table.sort(result,function(a,b)
-        if math.abs(a.distance-b.distance)<0.001 then return a.key<b.key end
+        if a.distance==b.distance then return a.key<b.key end
         return a.distance<b.distance
     end)
     ns.markers=result
