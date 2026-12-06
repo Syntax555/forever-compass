@@ -1,14 +1,17 @@
 local addon,ns=...
 
 local READ_EVERY,IDLE_POLL=.25,.10
+local PAINT_EVERY,TURN_RESPONSE,TURN_EPSILON=1/60,.028,.002
 local driver=CreateFrame("Frame")
 local ticker,updating
 local elapsedSincePaint,still=0,0
 local nextRead,changed=0,true
 local target,state,routeSource,lastRevision
 local px,py,pmap,facing,lastMarkers
+local lastSample
 local empty={}
 local preview={x=0,y=0,map=0,facing=0}
+local visual={}
 
 local function sameTarget(a,b)
     if a==b then return true end
@@ -31,6 +34,8 @@ local function sample()
         return false
     end
     local now=GetTime()
+    local elapsed=lastSample and now-lastSample
+    lastSample=now
     local moved=ctx.x~=px or ctx.y~=py or ctx.map~=pmap or ctx.facing~=facing
     if ns.demo then
         target,state,routeSource,ns.markers=nil,nil,nil,empty
@@ -41,13 +46,23 @@ local function sample()
         target,state,routeSource=nextTarget,nextState,nextSource
         if ns.db.exploration then ns.collect(ctx) else ns.markers=empty end
     end
-    if moved or changed or lastMarkers~=ns.markers then
+    -- Ease the displayed heading along the shortest arc. Providers and distances use the live position.
+    local heading=ctx.facing
+    if heading~=visual.facing and ctx.map==pmap and elapsed and elapsed<.20 then
+        local delta=ns.delta(heading,visual.facing)
+        if math.abs(delta)>TURN_EPSILON then
+            local remainder=delta*math.exp(-elapsed/TURN_RESPONSE)
+            if math.abs(remainder)>TURN_EPSILON then heading=(heading-remainder)%(2*math.pi) end
+        end
+    end
+    if moved or changed or lastMarkers~=ns.markers or heading~=visual.facing then
         px,py,pmap,facing=ctx.x,ctx.y,ctx.map,ctx.facing
         lastMarkers,changed=ns.markers,false
         if target then target.distance=ns.distance(ctx.x,ctx.y,target.x,target.y) end
-        ns.paint(ctx,target,state,routeSource)
+        visual.x,visual.y,visual.map,visual.facing=ctx.x,ctx.y,ctx.map,heading
+        ns.paint(visual,target,state,routeSource)
     end
-    return moved
+    return moved or heading~=ctx.facing
 end
 
 local function sleep()
@@ -57,9 +72,10 @@ end
 
 local function update(_,elapsed)
     elapsedSincePaint=elapsedSincePaint+elapsed
-    if elapsedSincePaint<.05 then return end
-    still=sample() and 0 or still+elapsedSincePaint
-    elapsedSincePaint=0
+    if elapsedSincePaint<PAINT_EVERY then return end
+    local remainder=elapsedSincePaint%PAINT_EVERY
+    still=sample() and 0 or still+elapsedSincePaint-remainder
+    elapsedSincePaint=remainder
     if still>=.15 then sleep() end
 end
 
@@ -79,7 +95,7 @@ end
 
 function ns.applyDisplay()
     ns.layout()
-    changed,nextRead=true,0
+    changed,nextRead,lastSample=true,0,nil
     if ticker then ticker:Cancel();ticker=nil end
     sleep()
     if ns.demo or not ns.db.enabled then ns.releaseSPF() end
@@ -105,6 +121,7 @@ driver:SetScript("OnEvent",function(_,event,name)
         ns.installCommands()
         ns.applyDisplay()
     elseif ns.db then
+        if event=="PLAYER_ENTERING_WORLD" then lastSample=nil end
         if event~="PLAYER_STARTED_MOVING" and event~="PLAYER_STARTED_TURNING" then nextRead=0 end
         wake()
     end

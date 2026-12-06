@@ -1,6 +1,6 @@
 # Forever Compass
 
-A transparent exploration ribbon and an independently movable navigation arrow for World of Warcraft: Forever. **0.3.2-alpha** targets interface 16001.
+A transparent exploration ribbon and an independently movable navigation arrow for World of Warcraft: Forever. **0.3.3-alpha** targets interface 16001.
 
 ## Installation
 
@@ -46,7 +46,7 @@ The first active navigation source wins in this order: **Shortest Path Forever, 
 | OpenMap Minimap | Native mode uses visible HBD pins. In the audited 0.1.14.5 custom layout, visible Questie copies retain their source coordinates and original art. |
 | Forever Nodes, OpenMap Tweaks, DungeonJournal, HiddenMaps, GatherMate2 | Pending a filtered, precise provider for the closed-world-map case. |
 
-Source refreshes run at a bounded interval independently of repainting. While stationary, the per-frame update detaches and unchanged snapshots skip repainting. A steady heading reuses the compass scale. Pooled marker textures retain their original artwork until the source changes it. Disabling the compass cancels the ticker. No copied source database is needed.
+Visual updates run up to 60 times a second during movement, with a short easing on turns. Source refreshes keep their quarter-second interval. When the display settles, the per-frame update detaches and unchanged snapshots skip repainting. A steady heading reuses the compass scale. Pooled marker textures retain their original artwork until the source changes it. Disabling the compass cancels the ticker.
 
 ## Provider API (v1, experimental)
 

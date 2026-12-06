@@ -25,7 +25,12 @@ backdrop:SetVertexColor(0,0,0,.54)
 backdrop:SetPoint("TOPLEFT",ribbon,"TOPLEFT",0,-6)
 backdrop:SetPoint("BOTTOMRIGHT",ribbon,"BOTTOMRIGHT",0,6)
 local ticks,letters,icons={},{},{}
-for i=1,27 do ticks[i]=tex(ribbon); ticks[i]:SetTexture(PIXEL) end
+for i=1,27 do
+    local tick=tex(ribbon)
+    tick:SetTexture(PIXEL)
+    color(tick,pale,.8)
+    ticks[i]=tick
+end
 local dirs={"N","NW","W","SW","S","SE","E","NE"}
 for i=1,8 do letters[i]=label(ribbon,11,pale); letters[i]:SetText(dirs[i]) end
 for i=1,8 do icons[i]=tex(ribbon,"OVERLAY"); icons[i]:Hide() end
@@ -133,24 +138,34 @@ local function applyArt(texture,source)
 end
 
 local heading,width
+local scaleAlpha,tickMajor={},{}
+local function placeScale(region,x,y,halfWidth)
+    local alpha=ns.clamp((1-math.abs(x)/halfWidth)*3,0,1)
+    local previous=scaleAlpha[region]
+    if previous~=alpha then
+        scaleAlpha[region]=alpha
+        region:SetAlpha(alpha)
+        if previous==nil or (previous>0)~=(alpha>0) then region:SetShown(alpha>0) end
+    end
+    if alpha>0 then place(region,x,y) end
+end
+
 local function drawHeading(facing,w,projection)
     if heading==facing and width==w then return end
     heading,width=facing,w
     local step=pi/24
-    local index=math.floor(facing/step)
+    local index,halfWidth=math.floor(facing/step),w/2
     for i,t in ipairs(ticks) do
         local n=index+i-14
-        local x=ns.offset(n*step,facing,projection)
-        local a=ns.clamp((1-math.abs(x)/(w/2))*3,0,1)
         local major=n%6==0
-        t:SetSize(major and 1.5 or 1,major and 10 or 5)
-        color(t,pale,a*.8);place(t,x,-2)
-        t:SetShown(math.abs(x)<=w/2)
+        if tickMajor[i]~=major then
+            tickMajor[i]=major
+            t:SetSize(major and 1.5 or 1,major and 10 or 5)
+        end
+        placeScale(t,ns.offset(n*step,facing,projection),-2,halfWidth)
     end
     for i,l in ipairs(letters) do
-        local x=ns.offset((i-1)*pi/4,facing,projection)
-        l:SetAlpha(ns.clamp((1-math.abs(x)/(w/2))*3,0,1))
-        place(l,x,15);l:SetShown(math.abs(x)<w/2)
+        placeScale(l,ns.offset((i-1)*pi/4,facing,projection),15,halfWidth)
     end
 end
 

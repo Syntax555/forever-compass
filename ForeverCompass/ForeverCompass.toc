@@ -2,7 +2,7 @@
 ## Title: Forever Compass
 ## Notes: Exploration compass for visible addon pins and optional navigation sources.
 ## Author: Syntax555
-## Version: 0.3.2-alpha
+## Version: 0.3.3-alpha
 ## OptionalDeps: Pathlab
 ## SavedVariables: ForeverCompassDB
 

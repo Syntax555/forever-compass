@@ -121,9 +121,10 @@ assert(not arrow.mouse and not ribbon.mouse, "locked frames should be click-thro
 assert(backdrop and backdrop.parent == ribbon, "background should be a separate ribbon texture")
 assert(backdrop.shown == false, "background must be transparent by default")
 
-local function tick()
-    clock=clock+.3
-    if driver.OnUpdate then driver:OnUpdate(.3)
+local function tick(elapsed)
+    elapsed=elapsed or .3
+    clock=clock+elapsed
+    if driver.OnUpdate then driver:OnUpdate(elapsed)
     elseif ticker and not ticker.cancelled then ticker.fn() end
 end
 
@@ -255,6 +256,33 @@ tick()
 assert(tickWrites()>oldTicks, "turning must update the compass scale")
 for _=1,3 do tick() end
 assert(not driver.OnUpdate, "stationary UI sleeps and uses the bounded source checks")
+
+local reads=0
+local turnMarkers={{x=180,y=80,alpha=1,texture="Turn marker",artKey="Turn marker"}}
+ns.collect=function()
+    reads=reads+1
+    ns.markers=turnMarkers
+end
+context.x,context.y,context.map,context.facing=0,0,2,math.rad(359)
+target={x=100,y=0,map=2,kind="walk"}
+tick()
+local start,finish=math.rad(1),-math.rad(1)
+assert(math.abs(arrowTexture.angle-start)<1e-8, "entering a new map takes its heading immediately")
+local marker=drawn("Turn marker")
+local left=marker.anchor[4]
+local before=reads
+context.facing=math.rad(1)
+driver:OnEvent("PLAYER_STARTED_TURNING")
+tick(1/60)
+local first=arrowTexture.angle
+assert(first<start and first>finish and marker.anchor[4]>left, "ease the arrow and markers across north")
+tick(1/60)
+assert(arrowTexture.angle<first and arrowTexture.angle>finish, "paint consecutive movement frames at 60 Hz")
+for _=1,15 do tick(1/60) end
+assert(math.abs(arrowTexture.angle-finish)<1e-8, "settle on the exact new bearing")
+assert(reads==before+1, "smooth paints must keep the original source refresh rate")
+for _=1,12 do tick(1/60) end
+assert(not driver.OnUpdate, "the turn should settle and detach the frame update")
 
 SlashCmdList.FOREVERCOMPASS("off")
 assert(not ribbon.shown and not arrow.shown and not driver.OnUpdate and ticker.cancelled,
